@@ -14,11 +14,11 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'EuroStruct 1090 - Eurocode & Safe Lifting Suite',
-          short_name: 'EuroStruct',
-          description: 'Eurocode structural beam calculations, safe lifting loads, and EN 1090 compliance documentation suite.',
-          theme_color: '#0f172a',
-          background_color: '#0f172a',
+          name: 'SYSPAL Structural & Lifting Suite · EN 1090 & Eurocode 3',
+          short_name: 'SYSPAL 1090',
+          description: 'SYSPAL Eurocode structural beam calculations, 3D access platforms, safe lifting loads, and EN 1090 compliance documentation suite.',
+          theme_color: '#D4142A',
+          background_color: '#18181B',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -45,7 +45,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         },
         devOptions: {
           enabled: true,

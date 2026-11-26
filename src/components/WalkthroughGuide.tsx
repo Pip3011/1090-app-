@@ -30,7 +30,7 @@ interface WalkthroughGuideProps {
   setStructuralInputs: React.Dispatch<React.SetStateAction<StructuralInputs>>;
   liftingInputs: LiftingInputs;
   setLiftingInputs: React.Dispatch<React.SetStateAction<LiftingInputs>>;
-  onNavigateToTab: (tab: 'walkthrough' | 'structural' | 'lifting' | 'compliance' | 'library') => void;
+  onNavigateToTab: (tab: 'walkthrough' | 'structural' | 'lifting' | 'platform3d' | 'compliance' | 'solidworks' | 'materials' | 'library') => void;
   onApplyPreset: (presetKey: 'mezzanine' | 'crane_girder' | 'canopy') => void;
 }
 
@@ -115,7 +115,7 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
                   completionPercentage === 100
                     ? 'bg-emerald-600'
                     : completionPercentage > 60
-                    ? 'bg-indigo-600'
+                    ? 'bg-syspal-red'
                     : 'bg-amber-600'
                 }`}
                 style={{ width: `${completionPercentage}%` }}
@@ -136,10 +136,10 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             <button
               type="button"
               onClick={() => exportGuidePdf(metadata)}
-              className="w-full py-2 px-3 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+              className="w-full py-2 px-3 text-xs font-bold text-white bg-syspal-charcoal hover:bg-syspal-red rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
               title="Export complete EN 1090 Execution Specification and Classification Matrix to PDF"
             >
-              <FileDown className="w-3.5 h-3.5 text-indigo-300" />
+              <FileDown className="w-3.5 h-3.5 text-rose-300" />
               <span>Export Execution Spec (PDF)</span>
             </button>
 
@@ -159,7 +159,7 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6">
         <div className="flex items-start justify-between border-b border-slate-100 pb-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-700 uppercase tracking-wider">
+            <div className="flex items-center gap-2 text-xs font-semibold text-syspal-red uppercase tracking-wider">
               <span>Step 1 of 5</span>
               <span aria-hidden="true">·</span>
               <span>Mandatory Legal Baseline</span>
@@ -173,7 +173,7 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
           </div>
           <div className="text-right">
             <span className="text-xs font-semibold text-slate-500 block">Current Result</span>
-            <span className="text-xl font-mono font-bold text-indigo-700">{metadata.executionClass}</span>
+            <span className="text-xl font-mono font-bold text-syspal-red">{metadata.executionClass}</span>
           </div>
         </div>
 
@@ -186,7 +186,7 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             <select
               value={metadata.consequenceClass}
               onChange={(e) => setMetadata(prev => ({ ...prev, consequenceClass: e.target.value as ConsequenceClass }))}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-syspal-red"
             >
               <option value="CC1">CC1: Low (Agricultural sheds, storage buildings)</option>
               <option value="CC2">CC2: Medium (Residential, offices, commercial floors)</option>
@@ -205,7 +205,7 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             <select
               value={metadata.serviceCategory}
               onChange={(e) => setMetadata(prev => ({ ...prev, serviceCategory: e.target.value as ServiceCategory }))}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-syspal-red"
             >
               <option value="SC1">SC1: Quasi-static actions only (no severe fatigue)</option>
               <option value="SC2">SC2: Dynamic / fatigue actions (crane runways, bridges)</option>
@@ -223,7 +223,7 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             <select
               value={metadata.productionCategory}
               onChange={(e) => setMetadata(prev => ({ ...prev, productionCategory: e.target.value as ProductionCategory }))}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-syspal-red"
             >
               <option value="PC1">PC1: Non-welded or standard steel grades &le; S275</option>
               <option value="PC2">PC2: Welded components, steels &ge; S355, site welded</option>
@@ -235,31 +235,31 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
         </div>
 
         {/* Dynamic Class Impact Summary */}
-        <div className="bg-indigo-50/70 border border-indigo-200/60 rounded-lg p-4 text-xs text-slate-700 space-y-2">
-          <div className="flex items-center gap-2 font-bold text-indigo-950">
-            <Shield className="w-4 h-4 text-indigo-700" />
+        <div className="bg-syspal-tint border border-syspal-tint-border rounded-lg p-4 text-xs text-slate-700 space-y-2">
+          <div className="flex items-center gap-2 font-bold text-syspal-charcoal">
+            <Shield className="w-4 h-4 text-syspal-red" />
             <span>EN 1090 Compliance Mandate for {metadata.executionClass}:</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-1">
-            <div className="bg-white/80 p-2.5 rounded border border-indigo-100">
+            <div className="bg-white/90 p-2.5 rounded border border-syspal-tint-border">
               <span className="font-semibold text-slate-900 block">Material Certs:</span>
               <span className="text-slate-600">
                 {metadata.executionClass === 'EXC1' ? 'EN 10204 Type 2.2' : 'EN 10204 Type 3.1 Mill Certs required'}
               </span>
             </div>
-            <div className="bg-white/80 p-2.5 rounded border border-indigo-100">
+            <div className="bg-white/90 p-2.5 rounded border border-syspal-tint-border">
               <span className="font-semibold text-slate-900 block">WPS / Welder Approval:</span>
               <span className="text-slate-600">
                 {metadata.executionClass === 'EXC1' ? 'Standard shop practice' : 'ISO 15614-1 & ISO 9606-1 required'}
               </span>
             </div>
-            <div className="bg-white/80 p-2.5 rounded border border-indigo-100">
+            <div className="bg-white/90 p-2.5 rounded border border-syspal-tint-border">
               <span className="font-semibold text-slate-900 block">Welding Coordinator:</span>
               <span className="text-slate-600">
                 {metadata.executionClass === 'EXC1' ? 'Basic knowledge' : metadata.executionClass === 'EXC2' ? 'Specific / ISO 14731' : 'Comprehensive / ISO 14731'}
               </span>
             </div>
-            <div className="bg-white/80 p-2.5 rounded border border-indigo-100">
+            <div className="bg-white/90 p-2.5 rounded border border-syspal-tint-border">
               <span className="font-semibold text-slate-900 block">NDT Weld Scope:</span>
               <span className="text-slate-600">
                 {metadata.executionClass === 'EXC1' ? '100% VT only' : metadata.executionClass === 'EXC2' ? '100% VT + 0-10% MT/UT' : '100% VT + 10-20% MT/UT'}
@@ -284,14 +284,14 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
           {/* Section 1 */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-indigo-700">
+              <div className="flex items-center gap-2 text-syspal-red">
                 <Layers className="w-4 h-4" />
                 <span className="text-xs font-bold uppercase tracking-wider">1. Structural Member</span>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateToTab('structural')}
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+                className="text-xs font-medium text-syspal-red hover:text-syspal-charcoal inline-flex items-center gap-1"
               >
                 <span>Edit</span>
                 <ArrowRight className="w-3 h-3" />
@@ -299,15 +299,15 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             </div>
             <ul className="text-xs text-slate-600 space-y-1.5 border-t border-slate-100 pt-3">
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Section Designation:</strong> UB/UC/RHS profile with geometric properties (Wpl, Iy, Av, tf, tw).</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Span & Restraints:</strong> Effective center-to-center span length (m) and lateral buckling restraint.</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Steel Grade:</strong> EN 10025-2 S275 / S355 with sub-zero impact toughness (JR, J0, J2).</span>
               </li>
             </ul>
@@ -316,14 +316,14 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
           {/* Section 2 */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-indigo-700">
+              <div className="flex items-center gap-2 text-syspal-red">
                 <Shield className="w-4 h-4" />
                 <span className="text-xs font-bold uppercase tracking-wider">2. Eurocode Actions</span>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateToTab('structural')}
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+                className="text-xs font-medium text-syspal-red hover:text-syspal-charcoal inline-flex items-center gap-1"
               >
                 <span>Edit</span>
                 <ArrowRight className="w-3 h-3" />
@@ -331,15 +331,15 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             </div>
             <ul className="text-xs text-slate-600 space-y-1.5 border-t border-slate-100 pt-3">
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Dead Load Gk:</strong> Permanent cladding, self-weight, secondary steel (factored by 1.35).</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Live Load Qk:</strong> Imposed variable floor/roof loads (factored by 1.50 per EN 1990).</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>SLS Deflection Criteria:</strong> Maximum allowed deflection (e.g. L/360 for live, L/250 for total).</span>
               </li>
             </ul>
@@ -348,14 +348,14 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
           {/* Section 3 */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-indigo-700">
+              <div className="flex items-center gap-2 text-syspal-red">
                 <Anchor className="w-4 h-4" />
                 <span className="text-xs font-bold uppercase tracking-wider">3. Safe Lifting & DAF</span>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateToTab('lifting')}
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+                className="text-xs font-medium text-syspal-red hover:text-syspal-charcoal inline-flex items-center gap-1"
               >
                 <span>Edit</span>
                 <ArrowRight className="w-3 h-3" />
@@ -363,15 +363,15 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             </div>
             <ul className="text-xs text-slate-600 space-y-1.5 border-t border-slate-100 pt-3">
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Gross Tare Weight:</strong> Accurate assembly mass + rigging gear allowance (kg).</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>DAF & CoG Factors:</strong> Dynamic factor (1.15–1.50) and center-of-gravity uncertainty k_CoG.</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Sling Leg Angles:</strong> Max angle from vertical &le; 45° (&le; 60° absolute ceiling per LOLER).</span>
               </li>
             </ul>
@@ -380,14 +380,14 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
           {/* Section 4 */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-indigo-700">
+              <div className="flex items-center gap-2 text-syspal-red">
                 <Wrench className="w-4 h-4" />
                 <span className="text-xs font-bold uppercase tracking-wider">4. Pad-Eye Connections</span>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateToTab('lifting')}
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+                className="text-xs font-medium text-syspal-red hover:text-syspal-charcoal inline-flex items-center gap-1"
               >
                 <span>Edit</span>
                 <ArrowRight className="w-3 h-3" />
@@ -395,15 +395,15 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
             </div>
             <ul className="text-xs text-slate-600 space-y-1.5 border-t border-slate-100 pt-3">
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Pin Clearance:</strong> Shackle pin diameter dp vs lug hole dh (clearance 1mm–3mm).</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Plate Geometry:</strong> Thickness t, radius R &ge; 1.25 dh to prevent hole tear-out.</span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="text-indigo-500 font-bold">·</span>
+                <span className="text-syspal-red font-bold">·</span>
                 <span><strong>Fillet Weld Throat:</strong> Throat thickness 'a' verified against von Mises & 5% lateral side-load.</span>
               </li>
             </ul>
@@ -412,14 +412,14 @@ export const WalkthroughGuide: React.FC<WalkthroughGuideProps> = ({
           {/* Section 5 */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 md:col-span-2 lg:col-span-2">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-indigo-700">
+              <div className="flex items-center gap-2 text-syspal-red">
                 <FileCheck2 className="w-4 h-4" />
                 <span className="text-xs font-bold uppercase tracking-wider">5. EN 1090 Quality & DoP Package</span>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateToTab('compliance')}
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+                className="text-xs font-medium text-syspal-red hover:text-syspal-charcoal inline-flex items-center gap-1"
               >
                 <span>View Full Pack</span>
                 <ArrowRight className="w-3 h-3" />

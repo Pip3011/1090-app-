@@ -180,7 +180,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6 no-print">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-700 uppercase tracking-wider">
+            <div className="flex items-center gap-2 text-xs font-semibold text-syspal-red uppercase tracking-wider">
               <span>EN 1090 Compliance Pack</span>
               <span aria-hidden="true">·</span>
               <span>CPR 305/2011 & UKCA / CE Marking</span>
@@ -201,7 +201,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
               className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs ${
                 metadata.isDocumentSigned
                   ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                  : 'bg-indigo-700 hover:bg-indigo-800 text-white'
+                  : 'bg-syspal-red hover:bg-syspal-red-hover text-white'
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
@@ -211,17 +211,17 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
               type="button"
               onClick={handleExportCurrentDocPdf}
               disabled={isExportingDocPdf}
-              className="px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-1.5 text-xs font-bold text-white bg-syspal-charcoal hover:bg-syspal-red rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
               title="Export current document as a certified single PDF sheet"
             >
-              <FileDown className="w-3.5 h-3.5 text-indigo-300" />
+              <FileDown className="w-3.5 h-3.5 text-rose-300" />
               <span>{isExportingDocPdf ? 'Generating...' : 'Export Document PDF'}</span>
             </button>
             <button
               type="button"
               onClick={handleExportFullDossierPdf}
               disabled={isExportingFullDossier}
-              className="px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-950 hover:bg-indigo-900 border border-indigo-800 rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-1.5 text-xs font-bold text-white bg-syspal-charcoal hover:bg-zinc-900 border border-syspal-red rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
               title="Export complete 5-page master compliance dossier (DoP, CE Mark, ITP, Structural, Lifting) with photos to PDF"
             >
               <FileText className="w-3.5 h-3.5 text-amber-400" />
@@ -386,7 +386,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
             onClick={() => setActiveDocTab('dop')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
               activeDocTab === 'dop'
-                ? 'bg-indigo-900 text-white shadow-xs'
+                ? 'bg-syspal-red text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -397,7 +397,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
             onClick={() => setActiveDocTab('ce_mark')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
               activeDocTab === 'ce_mark'
-                ? 'bg-indigo-900 text-white shadow-xs'
+                ? 'bg-syspal-red text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -408,7 +408,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
             onClick={() => setActiveDocTab('itp')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
               activeDocTab === 'itp'
-                ? 'bg-indigo-900 text-white shadow-xs'
+                ? 'bg-syspal-red text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -419,7 +419,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
             onClick={() => setActiveDocTab('structural_sheet')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
               activeDocTab === 'structural_sheet'
-                ? 'bg-indigo-900 text-white shadow-xs'
+                ? 'bg-syspal-red text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -430,7 +430,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
             onClick={() => setActiveDocTab('lifting_plan')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
               activeDocTab === 'lifting_plan'
-                ? 'bg-indigo-900 text-white shadow-xs'
+                ? 'bg-syspal-red text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -586,7 +586,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
                         />
                       </div>
                     ) : (
-                      <div className="font-serif italic text-lg text-indigo-950 font-bold border-b border-slate-900 pb-1">
+                      <div className="font-serif italic text-lg text-syspal-charcoal font-bold border-b border-slate-900 pb-1">
                         {metadata.signatoryName}
                       </div>
                     )}
@@ -594,7 +594,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
                       <span className="font-bold text-slate-900 block text-xs">{metadata.signatoryName}</span>
                       <span className="text-slate-600 text-[11px] block">{metadata.signatoryRole}</span>
                       {metadata.signatoryRegistrationNo && (
-                        <span className="text-indigo-800 font-mono text-[10px] block">Reg: {metadata.signatoryRegistrationNo}</span>
+                        <span className="text-syspal-red font-mono text-[10px] block">Reg: {metadata.signatoryRegistrationNo}</span>
                       )}
                     </div>
                   </div>
@@ -607,7 +607,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
                       <button
                         type="button"
                         onClick={() => setIsSignatureModalOpen(true)}
-                        className="text-indigo-600 hover:text-indigo-800 text-[11px] font-bold underline mt-1 no-print inline-flex items-center gap-1"
+                        className="text-syspal-red hover:text-syspal-charcoal text-[11px] font-bold underline mt-1 no-print inline-flex items-center gap-1"
                       >
                         <PenTool className="w-3 h-3" />
                         <span>Sign document with name</span>
@@ -686,7 +686,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
                 </div>
                 <div className="flex justify-between">
                   <span>Safe Lifting WLL:</span>
-                  <span className="font-mono font-bold text-indigo-900">{liftingResults.slingTensionPerLegTonnes}t / leg</span>
+                  <span className="font-mono font-bold text-syspal-charcoal">{liftingResults.slingTensionPerLegTonnes}t / leg</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Reaction to fire:</span>
@@ -795,7 +795,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
                   <button
                     type="button"
                     onClick={() => setIsSignatureModalOpen(true)}
-                    className="text-xs font-bold text-indigo-700 underline no-print inline-flex items-center gap-1"
+                    className="text-xs font-bold text-syspal-red underline no-print inline-flex items-center gap-1"
                   >
                     <PenTool className="w-3 h-3" />
                     <span>Sign inspection release</span>
@@ -1093,7 +1093,7 @@ FPC Certificate: ${metadata.fpcCertificateNumber} (Notified Body: ${metadata.not
                   <button
                     type="button"
                     onClick={() => setIsSignatureModalOpen(true)}
-                    className="text-xs font-bold text-indigo-700 underline no-print inline-flex items-center gap-1"
+                    className="text-xs font-bold text-syspal-red underline no-print inline-flex items-center gap-1"
                   >
                     <PenTool className="w-3 h-3" />
                     <span>Sign lifting method statement</span>

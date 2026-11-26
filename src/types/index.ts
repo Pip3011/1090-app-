@@ -405,15 +405,35 @@ export type StairEdgeAlignment = 'center' | 'start' | 'end';
 export type StairFlightDirection = 'straight' | 'turn_neg' | 'turn_pos';
 export type LandingSupportType = 'two_support_legs' | 'cantilever_brackets';
 
+export type RemoteLegShape =
+  | 'square_shs'
+  | 'circular_chs'
+  | 'rectangular_rhs'
+  | 'angle_channel'
+  | 'spring_isolator';
+
+export interface RemoteMassFrameConfig {
+  enabled: boolean;
+  frameHeightMeters: number; // Height from platform deck to frame top (m)
+  legWidthMm: number; // Nominal leg section width / diameter (mm)
+  legShapes: [RemoteLegShape, RemoteLegShape, RemoteLegShape, RemoteLegShape]; // [RL, RR, FL, FR]
+  dynamicVibrationFactor: number; // >= 1.0 multiplier for vibratory excitation (e.g. 1.25)
+  longitudinalBiasPct: number; // 20–80% load bias toward -X drive end (50 = balanced)
+  includeConveyorTrough: boolean; // Render stainless vibratory conveyor trough & motor drive
+}
+
 export interface RemoteMassConfig {
+  id?: string;
   enabled: boolean;
   label: string;
   massKg: number; // Point/localized equipment or remote load on platform (kg)
   positionXMeters: number; // Distance along platform length X from left edge (0 to Lx)
   positionZMeters: number; // Distance across platform depth Z from rear edge (0 to Dz)
-  footprintXMeters: number; // Equipment footprint length along X (m)
-  footprintZMeters: number; // Equipment footprint width along Z (m)
+  footprintXMeters: number; // Equipment / 4-leg frame length along X (m)
+  footprintZMeters: number; // Equipment / 4-leg frame width along Z (m)
   loadCategory: 'dead_gk' | 'live_qk';
+  storyLevel?: number; // Target platform story/tier (1..numberOfStories, defaults to top story)
+  frameConfig?: RemoteMassFrameConfig;
 }
 
 export interface CustomMaterialConfig {
@@ -427,24 +447,103 @@ export interface CustomMaterialConfig {
   isStainlessOrAlloy: boolean;
 }
 
+export interface SavedCustomMaterial extends CustomMaterialConfig {
+  id: string;
+  createdAt: string;
+  source?: string;
+}
+
+export type CutoutShape = 'rectangular' | 'circular';
+export type CutoutBreachScope = 'all_stories' | 'single_layer' | 'by_height';
+
+export interface CustomBoxDimSpec {
+  useCustomSize: boolean;
+  widthMm: number;
+  depthMm: number;
+  thicknessMm: number;
+}
+
+export interface PlatformCutoutConfig {
+  id?: string;
+  enabled: boolean;
+  label: string; // e.g. 'Multi-Head Weigher' or 'Process Silo'
+  shape: CutoutShape;
+  widthXMeters: number; // Rectangular cutout width along X (m)
+  depthZMeters: number; // Rectangular cutout depth along Z (m)
+  diameterMeters: number; // Circular silo/vessel cutout diameter (m)
+  centerXMeters: number; // Center X from left edge (0 to Lx)
+  centerZMeters: number; // Center Z from rear edge (0 to Dz)
+  includeGuardrails: boolean; // Handrails & toe-boards around cutout perimeter
+  showEquipmentGhost: boolean; // Render translucent silo / weigher silhouette in 3D
+  boxLegsAroundCutout?: boolean; // Automatically box frame around cutout and add corner support posts
+  equipmentHeightMeters?: number; // Total vertical silo / weigher height (m)
+  breachScope?: CutoutBreachScope; // 'all_stories' | 'single_layer' | 'by_height'
+  breachStoryLevel?: number; // Target story (1..storiesCount) when breachScope === 'single_layer'
+}
+
+export type SupportSpacingMode = 'by_leg_quantity' | 'by_support_distance';
+export type FloorSlopeDirection = 'up_right' | 'up_left' | 'up_front' | 'up_rear';
+export type StringerProfileType = 'plate_thickness' | 'standard_section';
+export type BoxSupportPlacementMode = 'auto_grid' | 'align_to_legs' | 'custom_positions';
+export type BoxSupportOrientation = 'transverse_z' | 'longitudinal_x';
+
+export interface AxisBoxSupportConfig {
+  enabled: boolean;
+  placementMode: BoxSupportPlacementMode;
+  sectionId: string;
+  boxSpec?: CustomBoxDimSpec;
+  autoSpacingMeters: number;
+  customPositionsMeters: number[];
+}
+
+export interface TopFrameBoxSupportsConfig {
+  placementMode: BoxSupportPlacementMode;
+  orientation: BoxSupportOrientation; // Legacy single-axis orientation ('transverse_z' or 'longitudinal_x')
+  boxSectionId: string; // Legacy box/beam section profile used on the top frame
+  autoSpacingMeters: number; // Legacy grid spacing
+  customPositionsMeters: number[]; // Legacy positions
+  xSupports?: AxisBoxSupportConfig; // Independent longitudinal X supports (spanning along X at Z stations)
+  zSupports?: AxisBoxSupportConfig; // Independent transverse Z supports (spanning along Z at X stations)
+}
+
+export interface FloorStringerConfig {
+  enabled: boolean;
+  floorAngleDeg: number; // Tread plate angle via stringers (0 to 20 deg)
+  slopeDirection: FloorSlopeDirection;
+  stringerType?: StringerProfileType; // 'plate_thickness' (default 6mm steel plate/folded) or 'standard_section'
+  stringerThicknessMm?: number; // Steel thickness used for stringers (normally 6 mm)
+  stringerDepthMm?: number; // Web height of plate/folded stringer (mm)
+  stringerFlangeMm?: number; // Optional folded top/bottom flange width (0 = flat plate bar)
+  stringerSectionId: string; // Section profile when stringerType === 'standard_section'
+  stringerSpacingMeters: number; // Support distance / pitch between floor stringers (m)
+  treadPlateThicknessMm: number; // Checker / durbar tread plate thickness (mm)
+}
+
 export interface AccessPlatform3DInputs {
   platformLengthMeters: number; // Lx: length between left and right post centerlines (m)
   platformDepthMeters: number; // Dz: width/depth between front and rear post centerlines (m)
-  platformHeightMeters: number; // Hy: height from floor to top of platform deck (m)
+  platformHeightMeters: number; // Hy: height per story (floor-to-floor deck height, m)
+  numberOfStories: number; // Number of platform levels/stories (1 to 6)
   legsQuantity: number; // Total support legs (minimum 4, e.g. 4, 6, 8, 10, 12)
+  supportSpacingMode?: SupportSpacingMode; // Auto equal bays by leg count OR exact center-to-center support distance
+  supportDistanceMeters?: number; // Exact center-to-center support distance along Lx (m)
+  topFrameBoxSupports?: TopFrameBoxSupportsConfig; // Placement & profile of supporting box sections on top frame
+  floorStringerConfig?: FloorStringerConfig; // Sloped tread plate floor supported on stringers
   perimeterBeamSectionId: string;
   columnSectionId: string;
+  verticalSupportSpec?: CustomBoxDimSpec; // Optional direct Width x Depth x Wall Thickness (mm) for vertical legs
   steelGrade: SteelGrade;
   useCustomMaterial: boolean;
   customMaterial: CustomMaterialConfig;
   deckPlateMassKgPerM2: number; // Grating or checker plate self-weight (e.g. 35 kg/m^2)
-  numberOfPeople: number; // Personnel on platform
+  numberOfPeople: number; // Personnel on platform (per story)
   massPerPersonKg: number; // Mass per person (e.g. 100 kg)
   extraUniformLiveLoadKnPerM2: number; // Optional additional UDL live load (kN/m^2)
   stairPlacement: StairPlacement;
   stairEdgeAlignment: StairEdgeAlignment;
   includeTopLanding: boolean;
   topLandingLengthMeters: number; // Projection out from platform edge (m)
+  topLandingWidthMeters?: number; // Tangential width along platform edge (m)
   landingSupportType: LandingSupportType;
   stairFlightDirection: StairFlightDirection;
   stairWidthMeters: number; // Clear stair width (typically 0.8m - 1.2m)
@@ -454,7 +553,329 @@ export interface AccessPlatform3DInputs {
   deflectionLimitRatio: number; // e.g. 360 for L/360
   baseSupportType: 'bolted_baseplates' | 'heavy_duty_castors';
   cornerCapacityKg: number; // Anchor pad or castor rated load (kg)
+  baseplateCapacityConfig?: BaseplateCapacityConfig;
   remoteMass: RemoteMassConfig;
+  remoteMasses?: RemoteMassConfig[];
+  cutout: PlatformCutoutConfig;
+  cutouts?: PlatformCutoutConfig[]; // Multiple cutouts (silos, weigh heads, edge notches)
+  boltConnections?: BoltPlateConnectionConfig[];
+  modularSplitConfig?: ModularSplitConfig;
+  weldMapping?: WeldMappingConfig;
+  drawnTopFrame?: {
+    enabled: boolean;
+    perimeterPoints: SketchPoint2D[];
+    crossMembers: SketchCrossMember[];
+    stairEdgeIndex?: number;
+  };
+}
+
+export interface ModularSplitConfig {
+  enabled: boolean;
+  splitCountAlongX: number; // Number of modular sections along Length Lx (1 = unsplit, 2 = 1 splice, etc.)
+  splitCountAlongZ: number; // Number of modular sections along Depth Dz (1 = unsplit, 2 = 1 splice, etc.)
+  plateWidthMm: number; // Bolted flange plate width (mm)
+  plateHeightMm: number; // Bolted flange plate height (mm)
+  plateThicknessMm: number; // Bolted flange plate thickness (mm)
+  plateGrade: StainlessPlateGrade;
+  boltSize: BoltSizeM;
+  boltGrade: BoltGrade;
+  boltsPerFlange: number; // Number of bolts per splice flange joint (4, 6, or 8)
+  weldThroatMm: number; // Flange perimeter fillet weld throat 'a' (mm)
+}
+
+export type WeldJointCategory =
+  | 'beam_to_leg'
+  | 'baseplate_collar'
+  | 'x_support_joint'
+  | 'z_support_joint'
+  | 'cutout_frame'
+  | 'flange_splice'
+  | 'stair_landing';
+
+export type WeldProcessCode = '135_MIG_MAG' | '141_TIG_GTAW' | '136_FCAW' | '111_MMA_STICK';
+export type WeldPatternType = 'continuous_fillet' | 'staggered_intermittent' | 'full_pen_butt';
+export type WeldNdtMethod = 'VT_100' | 'DPI_PT' | 'MPI' | 'UT_RT';
+export type WeldMapColorMode = 'utilization_heat' | 'process' | 'throat_size' | 'category';
+export type WeldSymbolType =
+  | 'fillet'
+  | 'double_fillet'
+  | 'all_around_fillet'
+  | 'stitch_fillet'
+  | 'single_bevel_butt'
+  | 'square_butt'
+  | 'plug_slot';
+
+export interface CustomAdditionalWeld {
+  id: string;
+  label: string;
+  category: WeldJointCategory;
+  x: number; // Platform X (m)
+  y: number; // Elevation Y (m)
+  z: number; // Platform Z (m)
+  weldLengthMm: number;
+  throatMm: number;
+  demandKn?: number;
+  pattern?: WeldPatternType;
+  process?: WeldProcessCode;
+  ndt?: WeldNdtMethod;
+  weldSymbol?: WeldSymbolType;
+  note?: string;
+}
+
+export interface WeldCategorySpec {
+  throatMm: number;
+  pattern: WeldPatternType;
+  stitchLengthMm?: number;
+  pitchMm?: number;
+  process: WeldProcessCode;
+  ndt: WeldNdtMethod;
+  weldSymbol?: WeldSymbolType;
+}
+
+export interface WeldJointOverride {
+  throatMm?: number;
+  weldLengthMm?: number;
+  pattern?: WeldPatternType;
+  stitchLengthMm?: number;
+  pitchMm?: number;
+  process?: WeldProcessCode;
+  ndt?: WeldNdtMethod;
+  weldSymbol?: WeldSymbolType;
+  note?: string;
+}
+
+export interface WeldMappingConfig {
+  enabled: boolean;
+  showWeldSymbols?: boolean;
+  defaultSymbol?: WeldSymbolType;
+  defaultProcess: WeldProcessCode;
+  fillerGrade: string;
+  defaultNdt: WeldNdtMethod;
+  colorMode: WeldMapColorMode;
+  categorySpecs: Partial<Record<WeldJointCategory, WeldCategorySpec>>;
+  jointOverrides: Record<string, WeldJointOverride>;
+  additionalWelds?: CustomAdditionalWeld[];
+}
+
+export interface WeldHeatNode {
+  id: string;
+  weldCode?: string; // Sequential weld map tag e.g. W-01, W-02
+  label: string;
+  category: WeldJointCategory;
+  x: number; // Platform X in meters (0..Lx)
+  y: number; // Elevation Y in meters (0..totalHeight)
+  z: number; // Platform Z in meters (0..Dz)
+  weldLengthMm: number;
+  throatMm: number;
+  legSizeMm?: number; // Fillet leg s = a * sqrt(2)
+  pattern?: WeldPatternType;
+  process?: WeldProcessCode;
+  fillerGrade?: string;
+  ndt?: WeldNdtMethod;
+  weldSymbol?: WeldSymbolType;
+  effectiveRatio?: number; // 1.0 continuous/butt, or stitch/pitch if staggered intermittent
+  volumeCm3?: number; // Estimated deposited weld metal volume (cm^3)
+  note?: string;
+  isOverridden?: boolean;
+  isCustomAdded?: boolean;
+  demandKn: number;
+  stressMpa: number;
+  resistanceMpa: number;
+  utilization: number;
+}
+
+export interface WeldProcurementSummaryRow {
+  key: string;
+  category: WeldJointCategory;
+  categoryLabel: string;
+  processLabel: string;
+  fillerGrade: string;
+  patternLabel: string;
+  weldSymbol: WeldSymbolType;
+  symbolGlyph: string;
+  throatMm: number;
+  legSizeMm: number;
+  jointCount: number;
+  nominalLengthMeters: number;
+  effectiveLengthMeters: number;
+  volumeCm3: number;
+  fillerMassKg: number;
+}
+
+export interface WeldProcurementTotals {
+  totalJoints: number;
+  totalNominalLengthMeters: number;
+  totalEffectiveLengthMeters: number;
+  totalVolumeCm3: number;
+  totalVolumeMm3: number;
+  totalFillerMassKg: number;
+  recommendedSpoolCount15kg: number;
+  rows: WeldProcurementSummaryRow[];
+}
+
+export interface ModularSplitResultSummary {
+  enabled: boolean;
+  sectionsAlongX: number;
+  sectionsAlongZ: number;
+  totalModules: number;
+  spliceCountX: number;
+  spliceCountZ: number;
+  spliceStationsXMeters: number[];
+  spliceStationsZMeters: number[];
+  totalFlangePairs: number;
+  totalSpliceBolts: number;
+  spliceMassAdditionKg: number;
+  governingSpliceMomentKnM: number;
+  governingSpliceShearKn: number;
+  flangeBoltUtilization: number;
+  flangePlateUtilization: number;
+  flangeWeldUtilization: number;
+  overallSpliceUtilization: number;
+  isSplicePass: boolean;
+  maxModuleLengthMeters: number;
+  maxModuleDepthMeters: number;
+}
+
+export type BaseplateSubstrateType =
+  | 'concrete_c20_25'
+  | 'concrete_c25_30'
+  | 'concrete_c30_37'
+  | 'resin_screed'
+  | 'tarmac_asphalt'
+  | 'compacted_subbase';
+
+export interface BaseplateCapacityConfig {
+  useCalculatedCapacity: boolean;
+  plateWidthMm: number;
+  plateLengthMm: number;
+  plateThicknessMm: number;
+  plateGrade: StainlessPlateGrade;
+  substrateType: BaseplateSubstrateType;
+  slabThicknessMm: number;
+}
+
+export type StainlessPlateGrade = '304' | '304L' | '316' | '316L' | 'Duplex2205' | 'S275' | 'S355';
+export type BoltSizeM = 'M8' | 'M10' | 'M12' | 'M16' | 'M20' | 'M24' | 'M30';
+export type BoltGrade = 'A2-70' | 'A4-70' | 'A4-80' | 'A4-50' | '8.8' | '10.9';
+export type BoltForceSource =
+  | 'leg_baseplate'
+  | 'beam_to_leg_endplate'
+  | 'box_support_bracket'
+  | 'stair_landing_plate'
+  | 'custom_manual';
+
+export interface BoltHoleCoord {
+  id: string;
+  xMm: number; // X offset from plate center (mm)
+  yMm: number; // Y offset from plate center (mm)
+  boltSizeOverride?: BoltSizeM; // Optional per-hole bolt size override if mixed bolts are used on same plate
+  boltGradeOverride?: BoltGrade; // Optional per-hole bolt grade override
+}
+
+export interface BoltPlateConnectionConfig {
+  id: string;
+  enabled: boolean;
+  label: string;
+  forceSource: BoltForceSource;
+  plateWidthMm: number;
+  plateHeightMm: number;
+  plateThicknessMm: number;
+  plateGrade: StainlessPlateGrade;
+  boltSize: BoltSizeM;
+  boltGrade: BoltGrade;
+  holes: BoltHoleCoord[];
+  // Custom ULS forces (used when forceSource === 'custom_manual')
+  customAxialKn?: number; // +ve = tension, -ve = compression
+  customShearKn?: number; // In-plane shear V_Ed (kN)
+  customMomentKnM?: number; // Out-of-plane bending moment M_Ed (kN.m)
+  customTorsionKnM?: number; // In-plane torsion T_Ed (kN.m)
+}
+
+export interface BoltHoleCheckDetail {
+  id: string;
+  xMm: number;
+  yMm: number;
+  boltSize: BoltSizeM;
+  boltGrade: BoltGrade;
+  holeDiameterMm: number;
+  minEdgeDistMm: number;
+  minSpacingMm: number;
+  shearForceKn: number;
+  tensionForceKn: number;
+  shearResistanceKn: number;
+  tensionResistanceKn: number;
+  bearingResistanceKn: number;
+  combinedInteraction: number;
+  bearingUtilization: number;
+  isGeometryValid: boolean;
+  isPass: boolean;
+}
+
+export interface BoltPlateCheckResult {
+  id: string;
+  label: string;
+  enabled: boolean;
+  forceSource: BoltForceSource;
+  plateSizeSummary: string;
+  plateGradeLabel: string;
+  defaultBoltSummary: string;
+  appliedAxialKn: number;
+  appliedShearKn: number;
+  appliedMomentKnM: number;
+  appliedTorsionKnM: number;
+  holeCount: number;
+  boltDetails: BoltHoleCheckDetail[];
+  maxBoltShearKn: number;
+  maxBoltTensionKn: number;
+  minBoltShearCapacityKn: number;
+  minBoltTensionCapacityKn: number;
+  minPlateBearingCapacityKn: number;
+  boltCombinedUtilization: number;
+  plateBearingUtilization: number;
+  plateBendingUtilization: number;
+  plateShearUtilization: number;
+  minEdgeDistanceMm: number;
+  requiredMinEdgeMm: number;
+  minBoltSpacingMm: number;
+  requiredMinSpacingMm: number;
+  isGeometryCompliant: boolean;
+  isMaterialCompatible: boolean;
+  compatibilityWarning?: string;
+  recommendedBoltLabel: string;
+  overallUtilization: number;
+  isPass: boolean;
+}
+
+export interface ResolvedCutoutBox {
+  id: string;
+  label: string;
+  shape: CutoutShape;
+  x1: number;
+  x2: number;
+  z1: number;
+  z2: number;
+  openX1: number;
+  openX2: number;
+  openZ1: number;
+  openZ2: number;
+  cx: number;
+  cz: number;
+  radius: number;
+  isCircular: boolean;
+  touchesLeft: boolean;
+  touchesRight: boolean;
+  touchesRear: boolean;
+  touchesFront: boolean;
+  areaM2: number;
+  perimeterM: number;
+  includeGuardrails: boolean;
+  showEquipmentGhost: boolean;
+  boxLegsAroundCutout: boolean;
+  equipmentHeightMeters: number;
+  breachScope: CutoutBreachScope;
+  breachedStories: number[];
+  minBreachedStory: number;
+  maxBreachedStory: number;
 }
 
 export interface AccessPlatform3DResults {
@@ -464,11 +885,85 @@ export interface AccessPlatform3DResults {
   gammaM0: number;
   gammaM1: number;
 
-  // Weights & Derived Eurocode Loads
-  platformAreaM2: number;
+  // Weights, Multi-Story & Cutout Geometry
+  storiesCount: number;
+  totalPlatformHeightMeters: number;
+  grossPlatformAreaM2: number;
+  cutoutAreaM2: number;
+  cutoutPerimeterMeters: number;
+  platformAreaM2: number; // Net walkable area per story (m^2)
+  totalWalkableAreaM2: number; // Net walkable area across all stories (m^2)
+  storyAreasM2?: number[]; // Net walkable area per individual story (1..N)
   legsCount: number;
+  cutoutSupportLegsCount: number;
+  omittedPerimeterLegsCount: number;
+  cutoutBoxRectMeters?: {
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
+    openX1: number;
+    openX2: number;
+    openZ1: number;
+    openZ2: number;
+    cx: number;
+    cz: number;
+    radius: number;
+    isCircular: boolean;
+    touchesLeft: boolean;
+    touchesRight: boolean;
+    touchesRear: boolean;
+    touchesFront: boolean;
+  };
+  resolvedCutouts?: ResolvedCutoutBox[];
+  resolvedLegPositionsMeters: {
+    x: number;
+    z: number;
+    kind: 'perimeter' | 'cutout_box';
+    reactionUlsKn: number;
+    topStory?: number;
+  }[];
+  verticalSupportSummary?: string;
+  resolvedColumnWidthMm?: number;
+  resolvedColumnDepthMm?: number;
   baysAlongLength: number;
   effectiveBeamSpanMeters: number;
+  endCantileverOverhangMeters: number;
+  resolvedBoxSupportPositionsMeters: number[];
+  topFrameBoxMaxClearSpanMeters: number;
+  boxSupportMomentMedKnM: number;
+  boxSupportMomentMcRdKnM: number;
+  boxSupportUtilization: number;
+  isBoxSupportPass: boolean;
+  resolvedXSupportPositionsMeters?: number[];
+  resolvedZSupportPositionsMeters?: number[];
+  xSupportEnabled?: boolean;
+  zSupportEnabled?: boolean;
+  xSupportSectionSummary?: string;
+  zSupportSectionSummary?: string;
+  xSupportWidthMm?: number;
+  xSupportDepthMm?: number;
+  zSupportWidthMm?: number;
+  zSupportDepthMm?: number;
+  xSupportMaxClearSpanMeters?: number;
+  zSupportMaxClearSpanMeters?: number;
+  xSupportMomentMedKnM?: number;
+  xSupportMomentMcRdKnM?: number;
+  xSupportUtilization?: number;
+  isXSupportPass?: boolean;
+  zSupportMomentMedKnM?: number;
+  zSupportMomentMcRdKnM?: number;
+  zSupportUtilization?: number;
+  isZSupportPass?: boolean;
+  floorSlopeRiseMeters: number;
+  stringerCount: number;
+  stringerMassKg: number;
+  stringerSectionSummary: string;
+  stringerMomentMedKnM: number;
+  stringerMomentMcRdKnM: number;
+  stringerUtilization: number;
+  treadPlateUtilization: number;
+  isStringerAndTreadPass: boolean;
   steelFrameMassKg: number;
   deckAndHandrailMassKg: number;
   stairAssemblyMassKg: number;
@@ -476,6 +971,7 @@ export interface AccessPlatform3DResults {
   totalDeadMassKg: number;
   personnelLiveMassKg: number;
   remoteMassKg: number;
+  activeRemoteMassCount: number;
 
   // Governing Main Edge Beam (Front vs Rear girder carrying deck + eccentric remote mass)
   governingBeamSide: 'Front Beam' | 'Rear Beam';
@@ -512,6 +1008,10 @@ export interface AccessPlatform3DResults {
   landingLegReactionKn: number; // Vertical load per landing support leg (if two_support_legs)
   maxCornerReactionKn: number;
   maxCornerReactionKg: number; // Serviceability unfactored kg per worst leg
+  effectiveCornerCapacityKg: number; // Effective limit (manual or calculated from baseplate inputs)
+  calculatedBaseplateLoadKg?: number;
+  baseplateGoverningMode?: string;
+  baseplateEffectiveAreaMm2?: number;
   cornerCapacityUtilization: number;
   isBaseOrCastorPass: boolean;
 
@@ -522,6 +1022,7 @@ export interface AccessPlatform3DResults {
   stairHorizontalRunMeters: number;
   stairStringerLengthMeters: number;
   effectiveLandingDepthMeters: number;
+  effectiveLandingWidthMeters: number;
   isStairGeometryCompliant: boolean; // 30-45 deg, 2*R + G check
 
   // 3D Overturning Stability Check
@@ -530,7 +1031,186 @@ export interface AccessPlatform3DResults {
   overturningSafetyFactor: number;
   isStabilityPass: boolean;
 
+  // Bolted Plate & Connection Force Checks (EN 1993-1-8 / EN 1993-1-4)
+  boltConnectionResults: BoltPlateCheckResult[];
+  isBoltPlatesPass: boolean;
+  worstBoltPlateUtilization: number;
+
+  // Modular Bolted Flange Split Summary (EN 1993-1-8 Splice Check)
+  modularSplitResult?: ModularSplitResultSummary;
+  isModularSplitPass: boolean;
+
+  // Weld Heat Map & Joint Throat Stress Distribution (EN 1993-1-8 Cl. 4.5)
+  weldHeatNodes?: WeldHeatNode[];
+  maxWeldUtilization?: number;
+  avgWeldUtilization?: number;
+  criticalWeldLabel?: string;
+  weldResistanceMpa?: number;
+  isWeldPass?: boolean;
+
   overallPlatformStatus: 'PASS' | 'FAIL';
 }
+
+// ============================================================================
+// SKETCH-TO-3D TOP FRAME DESIGNER & EUROCODE CALCULATIONS
+// ============================================================================
+
+export interface SketchPoint2D {
+  id: string;
+  x: number; // X coordinate in meters on 2D plan grid
+  z: number; // Z coordinate in meters on 2D plan grid
+  hasLeg?: boolean; // Optional toggle for column leg at this corner
+  label?: string;
+}
+
+export interface SketchCrossMember {
+  id: string;
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  label?: string;
+}
+
+export interface SketchCutoutItem {
+  id: string;
+  label: string;
+  shape: 'circular' | 'rectangular';
+  cx: number;
+  cz: number;
+  widthX: number;
+  depthZ: number;
+  diameter: number;
+  includeGuardrails: boolean;
+  equipmentHeightMeters: number;
+}
+
+export interface SketchPlatformInputs {
+  perimeterPoints: SketchPoint2D[];
+  crossMembers: SketchCrossMember[];
+  cutouts: SketchCutoutItem[];
+  stairEdgeIndex: number; // Polygon edge index (0..N-1) where stair flight attaches
+  hasGenerated3D: boolean;
+  platformHeightMeters: number; // Height per story (m)
+  numberOfStories: number; // 1 to 4
+  maxBeamBayWithoutLegMeters: number; // Auto-insert intermediate support legs along edges > max span
+  steelGrade: SteelGrade;
+  useCustomMaterial: boolean;
+  customMaterial: CustomMaterialConfig;
+  perimeterBeamSectionId: string;
+  crossBeamSectionId: string;
+  columnSectionId: string;
+  verticalSupportSpec?: CustomBoxDimSpec;
+  deckPlateMassKgPerM2: number;
+  numberOfPeople: number;
+  massPerPersonKg: number;
+  extraUniformLiveLoadKnPerM2: number;
+  equipmentPointLoadKg: number;
+  equipmentLoadPosition: { x: number; z: number };
+  includeHandrails: boolean;
+  handrailHeightMeters: number;
+  stairWidthMeters: number;
+  stairAngleDeg: number;
+  deflectionLimitRatio: number;
+  baseSupportType: 'bolted_baseplates' | 'heavy_duty_castors';
+  cornerCapacityKg: number;
+  weldMapping: WeldMappingConfig;
+}
+
+export interface SketchMemberCalcResult {
+  id: string;
+  label: string;
+  kind: 'perimeter' | 'cross_member';
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  spanMeters: number;
+  clearSubSpanMeters: number;
+  tributaryAreaM2: number;
+  udlUlsKnPerM: number;
+  medKnM: number;
+  mcRdKnM: number;
+  mbRdKnM: number;
+  vedKn: number;
+  vcRdKn: number;
+  deflectionMm: number;
+  allowableDeflectionMm: number;
+  bendingUtil: number;
+  ltbUtil: number;
+  shearUtil: number;
+  deflUtil: number;
+  maxUtil: number;
+  isPass: boolean;
+}
+
+export interface SketchColumnCalcResult {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  kind: 'corner' | 'intermediate';
+  tributaryAreaM2: number;
+  axialUlsKn: number;
+  serviceReactionKg: number;
+  momentKnM: number;
+  nbRdKn: number;
+  combinedUtil: number;
+  baseUtil: number;
+  isPass: boolean;
+}
+
+export interface SketchPlatformResults {
+  isValidPolygon: boolean;
+  materialDisplayName: string;
+  yieldStrengthFy: number;
+  youngsModulusE: number;
+  gammaM0: number;
+  gammaM1: number;
+  storiesCount: number;
+  totalPlatformHeightMeters: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  boundingLengthX: number;
+  boundingDepthZ: number;
+  grossPolygonAreaM2: number;
+  cutoutAreaM2: number;
+  netWalkableAreaPerStoryM2: number;
+  totalWalkableAreaM2: number;
+  perimeterLengthMeters: number;
+  members: SketchMemberCalcResult[];
+  columns: SketchColumnCalcResult[];
+  governingMember?: SketchMemberCalcResult;
+  governingColumn?: SketchColumnCalcResult;
+  maxBeamUtilization: number;
+  maxColumnUtilization: number;
+  maxBaseUtilization: number;
+  maxCornerReactionKg: number;
+  stairNumberOfSteps: number;
+  stairStepRiseMm: number;
+  stairStepGoingMm: number;
+  stairHorizontalRunMeters: number;
+  isStairGeometryCompliant: boolean;
+  overturningMomentKnM: number;
+  restoringMomentKnM: number;
+  overturningSafetyFactor: number;
+  isStabilityPass: boolean;
+  steelFrameMassKg: number;
+  deckAndHandrailMassKg: number;
+  stairMassKg: number;
+  totalDeadMassKg: number;
+  personnelLiveMassKg: number;
+  equipmentLoadKg: number;
+  weldHeatNodes: WeldHeatNode[];
+  maxWeldUtilization: number;
+  avgWeldUtilization: number;
+  criticalWeldLabel: string;
+  weldResistanceMpa: number;
+  isWeldPass: boolean;
+  overallStatus: 'PASS' | 'FAIL';
+}
+
 
 

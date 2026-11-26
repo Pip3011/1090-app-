@@ -110,11 +110,11 @@ export const PhotoAttachmentCard: React.FC<PhotoAttachmentCardProps> = ({
       ctx.fillText('HT# 884920 / EN 10204 3.1', 490, 258);
 
       // Photo timestamp overlay
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
       ctx.fillRect(20, 450, 460, 32);
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = '#fb7185';
       ctx.font = '13px monospace';
-      ctx.fillText('SITE VERIFICATION · APEX LOGISTICS FRAME · BEAM BM-101', 30, 471);
+      ctx.fillText('SITE VERIFICATION · SYSPAL ACCESS PLATFORM · SYS-PF-101', 30, 471);
 
       onPhotoChange({
         id: `sample-beam-${Date.now()}`,
@@ -248,11 +248,11 @@ export const PhotoAttachmentCard: React.FC<PhotoAttachmentCardProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
         <div>
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-700">
+            <div className="w-7 h-7 rounded-lg bg-syspal-tint border border-syspal-tint-border flex items-center justify-center text-syspal-red">
               <Camera className="w-4 h-4" />
             </div>
             <h4 className="text-sm font-bold text-slate-900">{title}</h4>
-            <span className="text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full font-medium">
+            <span className="text-[11px] bg-syspal-tint text-syspal-red border border-syspal-tint-border px-2 py-0.5 rounded-full font-medium">
               Included in PDF Export
             </span>
           </div>
@@ -273,7 +273,7 @@ export const PhotoAttachmentCard: React.FC<PhotoAttachmentCardProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+            className="text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-syspal-red hover:bg-syspal-red-hover text-white inline-flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Upload Photo / Drawing</span>
@@ -331,7 +331,7 @@ export const PhotoAttachmentCard: React.FC<PhotoAttachmentCardProps> = ({
                 value={photo.caption}
                 onChange={(e) => onPhotoChange({ ...photo, caption: e.target.value })}
                 placeholder="Enter caption e.g. Site lift setup with 4-leg slings and corner protection..."
-                className="w-full text-xs font-sans p-2 border border-slate-300 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                className="w-full text-xs font-sans p-2 border border-slate-300 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-syspal-red focus:border-syspal-red"
               />
             </div>
             <p className="text-[11px] text-slate-500 italic">
@@ -342,7 +342,7 @@ export const PhotoAttachmentCard: React.FC<PhotoAttachmentCardProps> = ({
       ) : (
         <div
           onClick={() => fileInputRef.current?.click()}
-          className="mt-3 border-2 border-dashed border-slate-200 hover:border-indigo-300 rounded-lg p-5 text-center cursor-pointer transition-colors bg-slate-50/50 hover:bg-indigo-50/20"
+          className="mt-3 border-2 border-dashed border-slate-200 hover:border-syspal-red rounded-lg p-5 text-center cursor-pointer transition-colors bg-slate-50/50 hover:bg-syspal-tint"
         >
           <Camera className="w-8 h-8 text-slate-400 mx-auto mb-2" />
           <p className="text-xs font-semibold text-slate-700">Click to upload a site photo, fabrication photo, or inspection drawing</p>

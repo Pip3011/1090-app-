@@ -50,7 +50,7 @@ export function generateSolidWorksEquations(
   const slingSpacingMm = (liftingInputs.pickupPointsSpacingMeters * 1000).toFixed(1);
 
   return `"****************************************************************"
-"* SOLIDWORKS EQUATIONS FILE - EUROSTRUCT 1090 AUTOMATION        *"
+"* SOLIDWORKS EQUATIONS FILE - SYSPAL STRUCTURAL AUTOMATION     *"
 "* Standard: EN 1090-2 / Eurocode 3 / EN 13155 Lifting Rigging  *"
 "* Generated for Component: ${structuralInputs.sectionId}        *"
 "****************************************************************"
@@ -99,8 +99,8 @@ export function generateSolidWorksMacro(
 
   return `' ******************************************************************************
 ' SolidWorks VBA Macro: Automatic Structural Beam & Lifting Modeling
-' EuroStruct 1090 Automation - Compliant with EN 1090-2 & Eurocode 3
-' Component Mark: ${metadata.componentMark || 'BM-101'}
+' SYSPAL Structural Automation - Compliant with EN 1090-2 & Eurocode 3
+' Component Mark: ${metadata.componentMark || 'SYS-PF-101'}
 ' Section: ${section.designation} (${structuralInputs.steelGrade})
 ' Rigging Method: ${liftingInputs.riggingMethod}
 ' ******************************************************************************
@@ -137,7 +137,7 @@ Sub main()
     ' Create a new Part document (meters/kg/sec internally)
     Set swModel = swApp.NewDocument(swApp.GetUserPreferenceStringValue(1), 0, 0, 0)
     If swModel Is Nothing Then
-        MsgBox "Failed to create new SolidWorks document. Check default Part template settings.", vbCritical, "EuroStruct 1090"
+        MsgBox "Failed to create new SolidWorks document. Check default Part template settings.", vbCritical, "SYSPAL Structural Suite"
         Exit Sub
     End If
     
@@ -219,7 +219,7 @@ Sub main()
     MsgBox "SolidWorks Beam Generated with Welded Pad-Eye mounting provisions!" & vbCrLf & _
            "Component: ${metadata.componentMark} (${section.designation})" & vbCrLf & _
            "Lug Thickness: " & LUG_THICKNESS_MM & "mm, Hole: ⌀" & LUG_HOLE_DIA_MM & "mm" & vbCrLf & _
-           "Fillet Weld: a=" & LUG_WELD_THROAT_MM & "mm", vbInformation, "EuroStruct 1090"
+           "Fillet Weld: a=" & LUG_WELD_THROAT_MM & "mm", vbInformation, "SYSPAL Structural Suite"
     ` : `' Add Sling Wrap Reference Planes for "Slings Only Around Beam"
     Dim halfSpacingM As Double
     halfSpacingM = (SLING_SPACING_MM / 2#) / 1000#
@@ -238,7 +238,7 @@ Sub main()
            "Component: ${metadata.componentMark} (${section.designation})" & vbCrLf & _
            "Rigging Mode: Slings Only Around Beam (Choker/Basket)" & vbCrLf & _
            "Sling Leg Length: " & (SLING_LENGTH_MM / 1000#) & "m | WLL: " & SLING_WLL_TONNES & "t" & vbCrLf & _
-           "Pickup Spacing: " & (SLING_SPACING_MM / 1000#) & "m", vbInformation, "EuroStruct 1090"
+           "Pickup Spacing: " & (SLING_SPACING_MM / 1000#) & "m", vbInformation, "SYSPAL Structural Suite"
     `}
 
     ' --------------------------------------------------------------------------
@@ -282,9 +282,9 @@ export function generateSolidWorksSimulationGuide(
   const horizForceN = Math.round(slingTensionN * Math.sin((thetaDeg * Math.PI) / 180));
 
   return `================================================================================
-SOLIDWORKS SIMULATION (FEA) STUDY SETUP GUIDE - EUROSTRUCT 1090
+SOLIDWORKS SIMULATION (FEA) STUDY SETUP GUIDE - SYSPAL STRUCTURAL SUITE
 Standard: Eurocode 3 (EN 1993-1-1 / EN 1993-1-8) & Safe Lifting (EN 13155)
-Component: ${metadata.componentMark || 'BM-101'} | Profile: ${section.designation}
+Component: ${metadata.componentMark || 'SYS-PF-101'} | Profile: ${section.designation}
 ================================================================================
 
 1. STUDY DEFINITION

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Layers,
   AlertTriangle,
@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Sparkles,
   FileDown,
+  FileText,
   Users
 } from 'lucide-react';
 import {
@@ -38,6 +39,8 @@ import { validateStructuralInputs } from '../utils/validation';
 import { CustomBeamBuilder } from './CustomBeamBuilder';
 import { PhotoAttachmentCard } from './PhotoAttachmentCard';
 import { exportStructuralPdf } from '../utils/pdfExport';
+import { exportStructuralWordReport } from '../utils/wordReportExport';
+import { NumericInput } from './NumericInput';
 
 interface StructuralCalculatorProps {
   inputs: StructuralInputs;
@@ -67,10 +70,27 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
   const [isCustomBeamModalOpen, setIsCustomBeamModalOpen] = useState(false);
   const [isSafetyPanelOpen, setIsSafetyPanelOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingWord, setIsExportingWord] = useState(false);
   const [localPhoto, setLocalPhoto] = useState<AttachedPhoto | null>(null);
 
   const activePhoto = photo !== undefined ? photo : localPhoto;
   const setActivePhoto = onPhotoChange || setLocalPhoto;
+
+  const handleExportWord = async () => {
+    setIsExportingWord(true);
+    try {
+      await exportStructuralWordReport({
+        inputs,
+        results,
+        customSections,
+        metadata,
+      });
+    } catch (err) {
+      console.error('Error generating structural Word report:', err);
+    } finally {
+      setIsExportingWord(false);
+    }
+  };
 
   const handleExportPdf = async () => {
     setIsExportingPdf(true);
@@ -79,8 +99,8 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
         projectName: 'Commercial Distribution Frame',
         projectNumber: 'PRJ-2026-1090',
         clientName: 'Apex Logistics Infrastructure',
-        fabricatorName: 'EuroSteel Engineering Works Ltd',
-        responsibleWeldingCoordinator: 'John Davies (IWE / RWC)',
+        fabricatorName: 'SYSPAL Ltd',
+        responsibleWeldingCoordinator: 'Neil Biggs (IWE / RWC)',
         fpcCertificateNumber: '0086-CPR-654321',
         notifiedBodyNumber: '0086',
         consequenceClass: 'CC2',
@@ -89,11 +109,11 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
         executionClass: 'EXC2',
         executionStandard: 'EN 1090-2:2018',
         declarationDate: new Date().toISOString().split('T')[0],
-        componentMark: 'BM-101',
+        componentMark: 'SYS-PF-101',
         intendedUse: 'Load-bearing roof and floor framing steelwork',
-        signatoryName: 'John Davies',
+        signatoryName: 'Neil Biggs',
         signatoryRole: 'Responsible Welding Coordinator',
-        signatoryCompany: 'EuroSteel Engineering Works Ltd',
+        signatoryCompany: 'SYSPAL Ltd',
         signatureDate: new Date().toISOString().split('T')[0],
         isDocumentSigned: false,
       };
@@ -208,60 +228,39 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
     ? inputs.customSection
     : (allAvailableSections.find(s => s.id === inputs.sectionId) || STANDARD_SECTIONS[0]);
 
-  const [spanInputStr, setSpanInputStr] = useState<string>(String(inputs.spanMeters));
-
-  useEffect(() => {
-    setSpanInputStr((prev) => {
-      const parsed = parseFloat(prev);
-      return parsed === inputs.spanMeters ? prev : String(inputs.spanMeters);
-    });
-  }, [inputs.spanMeters]);
-
   const updateNumericInput = (field: keyof StructuralInputs, value: number) => {
     setInputs(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleSpanInputChange = (raw: string) => {
-    setSpanInputStr(raw);
-    const parsed = parseFloat(raw);
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      setInputs(prev => {
-        const clampedPos = prev.pointLoadPositionMeters !== undefined
-          ? Math.min(prev.pointLoadPositionMeters, parsed)
-          : undefined;
-        const pCfg = prev.platformLoadConfig;
-        if (pCfg?.loadInputMode === 'platform_people') {
-          const span = Math.max(0.1, parsed);
-          const beamShare = 1 / Math.max(1, pCfg.supportingBeamsCount || 1);
-          const derivedGk = Number((((Math.max(0, pCfg.platformWeightKg) * beamShare * 9.81) / 1000) / span).toFixed(2));
-          const peopleTotalKg = (Math.max(0, pCfg.numberOfPeople) * Math.max(0, pCfg.massPerPersonKg) + Math.max(0, pCfg.equipmentToolsAllowanceKg)) * beamShare;
-          const derivedQk = pCfg.peopleLoadDistribution === 'uniform_udl'
-            ? Number((((peopleTotalKg * 9.81) / 1000) / span).toFixed(2))
-            : 0;
-          return {
-            ...prev,
-            spanMeters: parsed,
-            pointLoadPositionMeters: clampedPos,
-            deadLoadGk: derivedGk,
-            liveLoadQk: derivedQk,
-          };
-        }
+  const handleSpanChange = (parsed: number) => {
+    const validSpan = Math.max(0.5, parsed);
+    setInputs(prev => {
+      const clampedPos = prev.pointLoadPositionMeters !== undefined
+        ? Math.min(prev.pointLoadPositionMeters, validSpan)
+        : undefined;
+      const pCfg = prev.platformLoadConfig;
+      if (pCfg?.loadInputMode === 'platform_people') {
+        const span = Math.max(0.1, validSpan);
+        const beamShare = 1 / Math.max(1, pCfg.supportingBeamsCount || 1);
+        const derivedGk = Number((((Math.max(0, pCfg.platformWeightKg) * beamShare * 9.81) / 1000) / span).toFixed(2));
+        const peopleTotalKg = (Math.max(0, pCfg.numberOfPeople) * Math.max(0, pCfg.massPerPersonKg) + Math.max(0, pCfg.equipmentToolsAllowanceKg)) * beamShare;
+        const derivedQk = pCfg.peopleLoadDistribution === 'uniform_udl'
+          ? Number((((peopleTotalKg * 9.81) / 1000) / span).toFixed(2))
+          : 0;
         return {
           ...prev,
-          spanMeters: parsed,
+          spanMeters: validSpan,
           pointLoadPositionMeters: clampedPos,
+          deadLoadGk: derivedGk,
+          liveLoadQk: derivedQk,
         };
-      });
-    }
-  };
-
-  const handleSpanInputBlur = () => {
-    const parsed = parseFloat(spanInputStr);
-    if (Number.isNaN(parsed) || parsed <= 0) {
-      setSpanInputStr(String(inputs.spanMeters));
-    } else {
-      setSpanInputStr(String(parsed));
-    }
+      }
+      return {
+        ...prev,
+        spanMeters: validSpan,
+        pointLoadPositionMeters: clampedPos,
+      };
+    });
   };
 
   const currentPlatformCfg: PlatformLoadConfig = inputs.platformLoadConfig ?? {
@@ -361,7 +360,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-700 uppercase tracking-wider">
+            <div className="flex items-center gap-2 text-xs font-semibold text-syspal-red uppercase tracking-wider">
               <span>Eurocode 3 Design Engine</span>
               <span aria-hidden="true">·</span>
               <span>EN 1993-1-1 & EN 1990</span>
@@ -377,12 +376,23 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
+              onClick={handleExportWord}
+              disabled={isExportingWord}
+              className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-red hover:bg-syspal-red-hover rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              title="Generate a Microsoft Word (.docx) technical calculation report explaining how each Eurocode 3 check passes"
+            >
+              <FileText className="w-3.5 h-3.5 text-rose-100" />
+              <span>{isExportingWord ? 'Building Word...' : 'Export Word (.docx)'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportPdf}
               disabled={isExportingPdf}
-              className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-charcoal hover:bg-zinc-900 rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               title="Export complete Eurocode 3 calculation report with inputs, formulas, diagrams, and attached photo to PDF"
             >
-              <FileDown className="w-3.5 h-3.5 text-indigo-300" />
+              <FileDown className="w-3.5 h-3.5 text-rose-300" />
               <span>{isExportingPdf ? 'Generating PDF...' : 'Export Structural PDF'}</span>
             </button>
 
@@ -437,7 +447,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-5">
             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-indigo-600" />
+              <Sliders className="w-4 h-4 text-syspal-red" />
               <span>Section & Material Selection</span>
             </h3>
 
@@ -452,7 +462,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
               <select
                 value={inputs.steelGrade}
                 onChange={(e) => setInputs(prev => ({ ...prev, steelGrade: e.target.value as SteelGrade }))}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-syspal-red"
               >
                 <optgroup label="Carbon Structural Steels (EN 10025)">
                   {(['S235', 'S275', 'S355', 'S460'] as SteelGrade[]).map((code) => (
@@ -491,7 +501,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsCustomBeamModalOpen(true)}
-                    className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded border border-indigo-200 transition-colors inline-flex items-center gap-1"
+                    className="text-[11px] font-bold text-syspal-red hover:text-syspal-charcoal bg-syspal-tint hover:bg-rose-100 px-2 py-0.5 rounded border border-syspal-tint-border transition-colors inline-flex items-center gap-1"
                     title="Add your own custom beam (e.g. SHS 200 x 200 x 5)"
                   >
                     <Plus className="w-3 h-3" />
@@ -503,7 +513,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
               <select
                 value={inputs.sectionId}
                 onChange={(e) => setInputs(prev => ({ ...prev, sectionId: e.target.value }))}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-syspal-red"
               >
                 {customSections.length > 0 && (
                   <optgroup label="Custom User Beams">
@@ -574,17 +584,16 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                   <span className="text-[11px] font-mono text-slate-400">0.5 – 35.0 m</span>
                 </div>
                 <div className="relative">
-                  <input
+                  <NumericInput
                     id="spanInput"
-                    type="number"
-                    min="0.5"
-                    max="35"
-                    step="0.1"
-                    value={spanInputStr}
-                    onChange={(e) => handleSpanInputChange(e.target.value)}
-                    onBlur={handleSpanInputBlur}
+                    min={0.5}
+                    max={35}
+                    step={0.1}
+                    value={inputs.spanMeters}
+                    onChangeValue={handleSpanChange}
+                    fallback={6.0}
                     placeholder="e.g. 6.0"
-                    className="w-full bg-slate-50 border border-slate-300 focus:border-indigo-600 focus:bg-white rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 pr-16 outline-none transition-colors"
+                    className="w-full bg-slate-50 border border-slate-300 focus:border-syspal-red focus:bg-white rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 pr-16 outline-none transition-colors"
                   />
                   <span className="absolute right-3 top-2.5 text-xs font-mono font-semibold text-slate-400">
                     meters
@@ -618,7 +627,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     onClick={() => handleLoadModeChange('platform_people')}
                     className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
                       currentPlatformCfg.loadInputMode === 'platform_people'
-                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        ? 'bg-syspal-red text-white shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -629,7 +638,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     onClick={() => handleLoadModeChange('manual_kn_m')}
                     className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
                       currentPlatformCfg.loadInputMode === 'manual_kn_m'
-                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        ? 'bg-syspal-red text-white shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -646,19 +655,19 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       <label htmlFor="platformWeightKgInput" className="text-xs font-bold text-slate-800">
                         Platform Weight (kg)
                       </label>
-                      <span className="text-[11px] font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200">
+                      <span className="text-[11px] font-mono font-bold text-syspal-red bg-white px-2 py-0.5 rounded border border-syspal-tint-border">
                         Gk = {results.platformDeadLoadKn} kN ({results.platformDeadLoadKnPerM} kN/m)
                       </span>
                     </div>
                     <div className="relative">
-                      <input
+                      <NumericInput
                         id="platformWeightKgInput"
-                        type="number"
-                        step="50"
-                        min="0"
+                        step={50}
+                        min={0}
                         value={currentPlatformCfg.platformWeightKg}
-                        onChange={(e) => updatePlatformConfig('platformWeightKg', Math.max(0, parseFloat(e.target.value) || 0))}
-                        className="w-full bg-white border-2 border-slate-300 focus:border-indigo-500 rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 pr-12"
+                        onChangeValue={(v) => updatePlatformConfig('platformWeightKg', Math.max(0, v))}
+                        fallback={0}
+                        className="w-full bg-white border-2 border-slate-300 focus:border-syspal-red rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 pr-12"
                       />
                       <span className="absolute right-3 top-2.5 text-xs font-mono font-semibold text-slate-400">
                         kg
@@ -671,27 +680,28 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                   </div>
 
                   {/* Number of People on Platform -> Eurocode Live Load Qk */}
-                  <div className="p-3.5 bg-indigo-50/60 rounded-xl border border-indigo-200 space-y-2.5">
+                  <div className="p-3.5 bg-syspal-tint rounded-xl border border-syspal-tint-border space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <label htmlFor="numberOfPeopleInput" className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5 text-indigo-600" />
+                      <label htmlFor="numberOfPeopleInput" className="text-xs font-bold text-syspal-charcoal flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-syspal-red" />
                         <span>Number of People on Platform</span>
                       </label>
-                      <span className="text-[11px] font-mono font-bold text-indigo-800 bg-white px-2 py-0.5 rounded border border-indigo-200">
+                      <span className="text-[11px] font-mono font-bold text-syspal-charcoal bg-white px-2 py-0.5 rounded border border-syspal-tint-border">
                         Qk = {results.peopleLiveLoadKn} kN ({currentPlatformCfg.peopleLoadDistribution === 'uniform_udl' ? `${results.peopleLiveLoadKnPerM} kN/m` : 'Point'})
                       </span>
                     </div>
 
                     <div className="relative">
-                      <input
+                      <NumericInput
                         id="numberOfPeopleInput"
-                        type="number"
-                        step="1"
-                        min="0"
-                        max="500"
+                        step={1}
+                        min={0}
+                        max={500}
+                        integer
                         value={currentPlatformCfg.numberOfPeople}
-                        onChange={(e) => updatePlatformConfig('numberOfPeople', Math.max(0, parseInt(e.target.value, 10) || 0))}
-                        className="w-full bg-white border-2 border-indigo-300 focus:border-indigo-600 rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 pr-16"
+                        onChangeValue={(v) => updatePlatformConfig('numberOfPeople', Math.max(0, Math.round(v)))}
+                        fallback={0}
+                        className="w-full bg-white border-2 border-syspal-tint-border focus:border-syspal-red rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 pr-16"
                       />
                       <span className="absolute right-3 top-2.5 text-xs font-mono font-semibold text-slate-400">
                         people
@@ -707,7 +717,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                           onClick={() => updatePlatformConfig('numberOfPeople', count)}
                           className={`py-1 text-[10px] font-mono rounded border transition-all ${
                             currentPlatformCfg.numberOfPeople === count
-                              ? 'bg-indigo-600 text-white font-bold border-indigo-700 shadow-2xs'
+                              ? 'bg-syspal-red text-white font-bold border-syspal-red shadow-2xs'
                               : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                           }`}
                         >
@@ -717,19 +727,19 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     </div>
 
                     {/* Mass per Person & Extra Tools Allowance */}
-                    <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-indigo-100">
+                    <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-syspal-tint-border">
                       <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-indigo-950 block">
+                        <label className="text-[11px] font-semibold text-syspal-charcoal block">
                           Mass / Person (kg)
                         </label>
-                        <input
-                          type="number"
-                          step="5"
-                          min="50"
-                          max="200"
+                        <NumericInput
+                          step={5}
+                          min={50}
+                          max={200}
                           value={currentPlatformCfg.massPerPersonKg}
-                          onChange={(e) => updatePlatformConfig('massPerPersonKg', Math.max(10, parseFloat(e.target.value) || 80))}
-                          className="w-full bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
+                          onChangeValue={(v) => updatePlatformConfig('massPerPersonKg', Math.max(10, v))}
+                          fallback={80}
+                          className="w-full bg-white border border-syspal-tint-border rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                         />
                         <div className="flex gap-1">
                           {[
@@ -743,7 +753,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                               onClick={() => updatePlatformConfig('massPerPersonKg', p.kg)}
                               className={`flex-1 py-0.5 text-[9px] font-mono rounded border ${
                                 currentPlatformCfg.massPerPersonKg === p.kg
-                                  ? 'bg-indigo-600 text-white border-indigo-700 font-bold'
+                                  ? 'bg-syspal-red text-white border-syspal-red font-bold'
                                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                               }`}
                             >
@@ -754,16 +764,16 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-indigo-950 block">
+                        <label className="text-[11px] font-semibold text-syspal-charcoal block">
                           Extra Tools / Gear (kg)
                         </label>
-                        <input
-                          type="number"
-                          step="25"
-                          min="0"
+                        <NumericInput
+                          step={25}
+                          min={0}
                           value={currentPlatformCfg.equipmentToolsAllowanceKg}
-                          onChange={(e) => updatePlatformConfig('equipmentToolsAllowanceKg', Math.max(0, parseFloat(e.target.value) || 0))}
-                          className="w-full bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
+                          onChangeValue={(v) => updatePlatformConfig('equipmentToolsAllowanceKg', Math.max(0, v))}
+                          fallback={0}
+                          className="w-full bg-white border border-syspal-tint-border rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                         />
                         <span className="text-[10px] text-slate-500 block">
                           Total live: {currentPlatformCfg.numberOfPeople * currentPlatformCfg.massPerPersonKg + currentPlatformCfg.equipmentToolsAllowanceKg} kg
@@ -772,15 +782,15 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     </div>
 
                     {/* Supporting Beams Split & People Distribution */}
-                    <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-indigo-100">
+                    <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-syspal-tint-border">
                       <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-indigo-950 block">
+                        <label className="text-[11px] font-semibold text-syspal-charcoal block">
                           Beams Sharing Load
                         </label>
                         <select
                           value={currentPlatformCfg.supportingBeamsCount}
                           onChange={(e) => updatePlatformConfig('supportingBeamsCount', Math.max(1, parseInt(e.target.value, 10) || 1))}
-                          className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900"
+                          className="w-full bg-white border border-syspal-tint-border rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900"
                         >
                           <option value={1}>1 Beam (100% on beam)</option>
                           <option value={2}>2 Beams (50% each beam)</option>
@@ -790,13 +800,13 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-indigo-950 block">
+                        <label className="text-[11px] font-semibold text-syspal-charcoal block">
                           People Load Layout
                         </label>
                         <select
                           value={currentPlatformCfg.peopleLoadDistribution}
                           onChange={(e) => updatePlatformConfig('peopleLoadDistribution', e.target.value as any)}
-                          className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900"
+                          className="w-full bg-white border border-syspal-tint-border rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900"
                         >
                           <option value="uniform_udl">Distributed (UDL kN/m)</option>
                           <option value="grouped_point_load">Grouped Together (Point kN)</option>
@@ -808,7 +818,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                   {/* Live Calculated Eurocode Load Summary Box */}
                   <div className="p-3.5 bg-slate-900 text-slate-100 rounded-xl space-y-2 text-xs font-mono">
                     <div className="flex items-center justify-between border-b border-slate-700 pb-1.5">
-                      <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-indigo-300">
+                      <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-rose-300">
                         Calculated Eurocode Loads (EN 1990)
                       </span>
                       <span className="text-[10px] text-emerald-400 font-bold">
@@ -819,7 +829,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       <div className="bg-slate-800/80 p-2 rounded border border-slate-700">
                         <span className="text-slate-400 text-[10px] block font-sans">Dead Load (Gk)</span>
-                        <strong className="text-sky-300 text-xs">{(results.effectiveDeadLoadGk + results.selfWeightKnPerM).toFixed(2)} kN/m</strong>
+                        <strong className="text-rose-300 text-xs">{(results.effectiveDeadLoadGk + results.selfWeightKnPerM).toFixed(2)} kN/m</strong>
                         <span className="text-[10px] text-slate-400 block">
                           1.35×Gk = {results.factoredDeadLoad.toFixed(2)} kN/m
                         </span>
@@ -855,12 +865,12 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     <label className="text-[11px] font-semibold text-slate-600">
                       Dead Load Gk (kN/m)
                     </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
+                    <NumericInput
+                      step={0.5}
+                      min={0}
                       value={inputs.deadLoadGk}
-                      onChange={(e) => updateNumericInput('deadLoadGk', Math.max(0, parseFloat(e.target.value) || 0))}
+                      onChangeValue={(v) => updateNumericInput('deadLoadGk', Math.max(0, v))}
+                      fallback={0}
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                     />
                     <span className="text-[10px] text-slate-400">γG = 1.35 factor</span>
@@ -870,12 +880,12 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     <label className="text-[11px] font-semibold text-slate-600">
                       Live Load Qk (kN/m)
                     </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
+                    <NumericInput
+                      step={0.5}
+                      min={0}
                       value={inputs.liveLoadQk}
-                      onChange={(e) => updateNumericInput('liveLoadQk', Math.max(0, parseFloat(e.target.value) || 0))}
+                      onChangeValue={(v) => updateNumericInput('liveLoadQk', Math.max(0, v))}
+                      fallback={0}
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                     />
                     <span className="text-[10px] text-slate-400">γQ = 1.50 factor</span>
@@ -892,14 +902,14 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                   </label>
                   <span className="font-mono text-rose-600 font-bold">{results.effectivePointLoadFk} kN</span>
                 </div>
-                <input
+                <NumericInput
                   id="pointLoadInput"
-                  type="number"
-                  step="1"
-                  min="0"
-                  max="500"
+                  step={1}
+                  min={0}
+                  max={500}
                   value={inputs.pointLoadFk}
-                  onChange={(e) => updateNumericInput('pointLoadFk', Math.max(0, parseFloat(e.target.value) || 0))}
+                  onChangeValue={(v) => updateNumericInput('pointLoadFk', Math.max(0, v))}
+                  fallback={0}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                 />
 
@@ -990,14 +1000,13 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                         <label className="text-[11px] font-semibold text-teal-950 block">
                           Start x₁ from Support A (m)
                         </label>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
+                        <NumericInput
+                          step={0.1}
+                          min={0}
                           max={inputs.spanMeters}
                           value={currentLoadPath.startMeters}
-                          onChange={(e) => {
-                            const x1 = Math.max(0, Math.min(inputs.spanMeters, parseFloat(e.target.value) || 0));
+                          onChangeValue={(v) => {
+                            const x1 = Math.max(0, Math.min(inputs.spanMeters, v));
                             setInputs(prev => ({
                               ...prev,
                               loadPathConfig: {
@@ -1007,6 +1016,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                               }
                             }));
                           }}
+                          fallback={0}
                           className="w-full bg-white border border-teal-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -1014,16 +1024,16 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                         <label className="text-[11px] font-semibold text-teal-950 block">
                           End x₂ from Support A (m)
                         </label>
-                        <input
-                          type="number"
-                          step="0.1"
+                        <NumericInput
+                          step={0.1}
                           min={currentLoadPath.startMeters}
                           max={inputs.spanMeters}
                           value={currentLoadPath.endMeters}
-                          onChange={(e) => {
-                            const x2 = Math.max(currentLoadPath.startMeters, Math.min(inputs.spanMeters, parseFloat(e.target.value) || 0));
+                          onChangeValue={(v) => {
+                            const x2 = Math.max(currentLoadPath.startMeters, Math.min(inputs.spanMeters, v));
                             updateLoadPath('endMeters', x2);
                           }}
+                          fallback={inputs.spanMeters}
                           className="w-full bg-white border border-teal-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -1078,12 +1088,12 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                           <label className="text-[11px] font-semibold text-teal-950 block">
                             Area Load (kN/m²)
                           </label>
-                          <input
-                            type="number"
-                            step="0.5"
-                            min="0"
+                          <NumericInput
+                            step={0.5}
+                            min={0}
                             value={currentLoadPath.areaPressureKnPerM2}
-                            onChange={(e) => updateLoadPath('areaPressureKnPerM2', Math.max(0, parseFloat(e.target.value) || 0))}
+                            onChangeValue={(v) => updateLoadPath('areaPressureKnPerM2', Math.max(0, v))}
+                            fallback={0}
                             className="w-full bg-white border border-teal-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                           />
                         </div>
@@ -1091,12 +1101,12 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                           <label className="text-[11px] font-semibold text-teal-950 block">
                             Tributary Width (m)
                           </label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            min="0.1"
+                          <NumericInput
+                            step={0.1}
+                            min={0.1}
                             value={currentLoadPath.tributaryWidthMeters}
-                            onChange={(e) => updateLoadPath('tributaryWidthMeters', Math.max(0, parseFloat(e.target.value) || 0))}
+                            onChangeValue={(v) => updateLoadPath('tributaryWidthMeters', Math.max(0.1, v))}
+                            fallback={1}
                             className="w-full bg-white border border-teal-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                           />
                         </div>
@@ -1106,12 +1116,12 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                         <label className="text-[11px] font-semibold text-teal-950 block">
                           Mass Spread Over Zone (kg)
                         </label>
-                        <input
-                          type="number"
-                          step="50"
-                          min="0"
+                        <NumericInput
+                          step={50}
+                          min={0}
                           value={currentLoadPath.directZoneMassKg}
-                          onChange={(e) => updateLoadPath('directZoneMassKg', Math.max(0, parseFloat(e.target.value) || 0))}
+                          onChangeValue={(v) => updateLoadPath('directZoneMassKg', Math.max(0, v))}
+                          fallback={0}
                           className="w-full bg-white border border-teal-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -1145,7 +1155,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                   id="includeSelfWeight"
                   checked={inputs.includeSelfWeight}
                   onChange={(e) => setInputs(prev => ({ ...prev, includeSelfWeight: e.target.checked }))}
-                  className="rounded border-slate-300 text-indigo-600 accent-indigo-600"
+                  className="rounded border-slate-300 text-syspal-red accent-syspal-red"
                 />
                 <label htmlFor="includeSelfWeight" className="text-xs text-slate-700 cursor-pointer">
                   Include steel self-weight ({((selectedSection.massPerMeter * 9.81) / 1000).toFixed(2)} kN/m)
@@ -1175,7 +1185,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Settings2 className="w-4 h-4 text-indigo-600" />
+                <Settings2 className="w-4 h-4 text-syspal-red" />
                 <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                   Partial Safety Factors (γ_M) Settings
                 </h3>
@@ -1250,7 +1260,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-semibold text-slate-700 flex justify-between">
                     <span>Non-Standard Material Presets</span>
-                    <span className="text-[10px] text-indigo-600 font-mono">Quick Selection</span>
+                    <span className="text-[10px] text-syspal-red font-mono">Quick Selection</span>
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
@@ -1258,7 +1268,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       onClick={() => applyPreset('eurocode_standard')}
                       className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border text-left transition-colors ${
                         currentPsf.preset === 'eurocode_standard' && !currentPsf.isCustomOverride
-                          ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
+                          ? 'bg-syspal-tint border-syspal-red text-syspal-charcoal font-bold'
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -1271,7 +1281,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       onClick={() => applyPreset('uk_national_annex')}
                       className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border text-left transition-colors ${
                         currentPsf.preset === 'uk_national_annex'
-                          ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
+                          ? 'bg-syspal-tint border-syspal-red text-syspal-charcoal font-bold'
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -1284,7 +1294,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       onClick={() => applyPreset('stainless_steel_en1993_1_4')}
                       className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border text-left transition-colors ${
                         currentPsf.preset === 'stainless_steel_en1993_1_4'
-                          ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
+                          ? 'bg-syspal-tint border-syspal-red text-syspal-charcoal font-bold'
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -1297,7 +1307,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       onClick={() => applyPreset('reused_steel_sci_p427')}
                       className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border text-left transition-colors ${
                         currentPsf.preset === 'reused_steel_sci_p427'
-                          ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
+                          ? 'bg-syspal-tint border-syspal-red text-syspal-charcoal font-bold'
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -1310,7 +1320,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       onClick={() => applyPreset('offshore_dnv')}
                       className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border text-left transition-colors ${
                         currentPsf.preset === 'offshore_dnv'
-                          ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
+                          ? 'bg-syspal-tint border-syspal-red text-syspal-charcoal font-bold'
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -1323,7 +1333,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       onClick={() => applyPreset('custom_override')}
                       className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border text-left transition-colors ${
                         currentPsf.preset === 'custom_override'
-                          ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
+                          ? 'bg-syspal-tint border-syspal-red text-syspal-charcoal font-bold'
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -1344,13 +1354,13 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       <label className="text-[11px] font-semibold text-slate-700 block">
                         γ_M0 (Yielding)
                       </label>
-                      <input
-                        type="number"
-                        step="0.05"
-                        min="0.50"
-                        max="2.50"
+                      <NumericInput
+                        step={0.05}
+                        min={0.50}
+                        max={2.50}
                         value={currentPsf.gammaM0}
-                        onChange={(e) => updateFactor('gammaM0', Math.max(0.5, parseFloat(e.target.value) || 1.00))}
+                        onChangeValue={(v) => updateFactor('gammaM0', Math.max(0.5, v))}
+                        fallback={1.00}
                         className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono font-medium text-slate-900"
                       />
                       <span className="text-[9px] text-slate-400 block">Mc,Rd & Vc,Rd</span>
@@ -1360,13 +1370,13 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       <label className="text-[11px] font-semibold text-slate-700 block">
                         γ_M1 (Stability)
                       </label>
-                      <input
-                        type="number"
-                        step="0.05"
-                        min="0.50"
-                        max="2.50"
+                      <NumericInput
+                        step={0.05}
+                        min={0.50}
+                        max={2.50}
                         value={currentPsf.gammaM1}
-                        onChange={(e) => updateFactor('gammaM1', Math.max(0.5, parseFloat(e.target.value) || 1.00))}
+                        onChangeValue={(v) => updateFactor('gammaM1', Math.max(0.5, v))}
+                        fallback={1.00}
                         className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono font-medium text-slate-900"
                       />
                       <span className="text-[9px] text-slate-400 block">Mb,Rd (LTB)</span>
@@ -1376,13 +1386,13 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       <label className="text-[11px] font-semibold text-slate-700 block">
                         γ_M2 (Fracture)
                       </label>
-                      <input
-                        type="number"
-                        step="0.05"
-                        min="0.50"
-                        max="3.00"
+                      <NumericInput
+                        step={0.05}
+                        min={0.50}
+                        max={3.00}
                         value={currentPsf.gammaM2}
-                        onChange={(e) => updateFactor('gammaM2', Math.max(0.5, parseFloat(e.target.value) || 1.25))}
+                        onChangeValue={(v) => updateFactor('gammaM2', Math.max(0.5, v))}
+                        fallback={1.25}
                         className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono font-medium text-slate-900"
                       />
                       <span className="text-[9px] text-slate-400 block">Welds & Net A</span>
@@ -1667,14 +1677,14 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                         const x = 90 + i * 42;
                         return (
                           <g key={i}>
-                            <line x1={x} y1="65" x2={x} y2="123" stroke="#38bdf8" strokeWidth="1.5" />
-                            <polygon points={`${x},125 ${x - 3},116 ${x + 3},116`} fill="#38bdf8" />
+                            <line x1={x} y1="65" x2={x} y2="123" stroke="#fb7185" strokeWidth="1.5" />
+                            <polygon points={`${x},125 ${x - 3},116 ${x + 3},116`} fill="#fb7185" />
                           </g>
                         );
                       })}
-                      <line x1="90" y1="65" x2="510" y2="65" stroke="#38bdf8" strokeWidth="2" />
-                      <rect x="180" y="44" width="240" height="18" fill="#020617" rx="4" stroke="#0369a1" strokeWidth="1" />
-                      <text x="300" y="57" fill="#38bdf8" fontSize="11" fontWeight="bold" textAnchor="middle">
+                      <line x1="90" y1="65" x2="510" y2="65" stroke="#fb7185" strokeWidth="2" />
+                      <rect x="180" y="44" width="240" height="18" fill="#09090b" rx="4" stroke="#be123c" strokeWidth="1" />
+                      <text x="300" y="57" fill="#fda4af" fontSize="11" fontWeight="bold" textAnchor="middle">
                         w_ULS = {results.totalUlsLoad} kN/m (Total {totalUdlKn} kN)
                       </text>
 
@@ -1829,12 +1839,12 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                       {/* Parabolic / combined moment curve */}
                       <path
                         d={`M 80 140 Q ${xPoint} 35 520 140 Z`}
-                        fill="rgba(99, 102, 241, 0.25)"
-                        stroke="#818cf8"
+                        fill="rgba(212, 20, 42, 0.25)"
+                        stroke="#fb7185"
                         strokeWidth="2.5"
                       />
-                      <circle cx={xPoint} cy="88" r="4" fill="#c7d2fe" />
-                      <text x={xPoint} y="68" fill="#a5b4fc" fontSize="13" fontWeight="bold" textAnchor="middle">
+                      <circle cx={xPoint} cy="88" r="4" fill="#fecdd3" />
+                      <text x={xPoint} y="68" fill="#fda4af" fontSize="13" fontWeight="bold" textAnchor="middle">
                         M_Ed,max = {results.designBendingMomentMed} kNm
                       </text>
                       <text x="300" y="165" fill="#94a3b8" fontSize="11" textAnchor="middle">
@@ -1886,7 +1896,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
                     <path
                       d="M 80 140 Q 300 210 520 140"
                       fill="none"
-                      stroke="#38bdf8"
+                      stroke="#fb7185"
                       strokeWidth="3"
                     />
                     {/* Max deflection arrow */}
@@ -1962,7 +1972,7 @@ export const StructuralCalculator: React.FC<StructuralCalculatorProps> = ({
               className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors"
             >
               <div className="flex items-center gap-2">
-                <Scale className="w-4 h-4 text-indigo-600" />
+                <Scale className="w-4 h-4 text-syspal-red" />
                 <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                   Auditable Mathematical Calculations & Eurocode Clauses
                 </span>

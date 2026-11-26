@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FileText,
   Printer,
@@ -11,7 +11,8 @@ import {
   Box,
   Laptop,
   FileDown,
-  ChevronDown
+  ChevronDown,
+  Flame
 } from 'lucide-react';
 import {
   ProjectMetadata,
@@ -20,6 +21,8 @@ import {
   SteelSection,
   AttachedPhoto,
   AccessPlatform3DInputs,
+  SavedCustomMaterial,
+  SketchPlatformInputs,
 } from './types';
 import { STANDARD_SECTIONS } from './data/steelSections';
 import {
@@ -28,6 +31,13 @@ import {
   calculateSafeLifting
 } from './utils/calculations';
 import { calculateAccessPlatform3D } from './utils/platform3dCalculations';
+import {
+  applyDrawnTopFrameToPlatform3D,
+  calculateSketchPlatform,
+  convertPlatform3DToSketchInputs,
+  createDefaultSketchPlatformInputs,
+} from './utils/sketchFrameCalculations';
+import { createDefaultWeldMappingConfig } from './utils/weldMappingHelpers';
 import {
   exportStructuralPdf,
   exportLiftingPdf,
@@ -38,21 +48,75 @@ import {
   exportEurocodeLibraryPdf,
   exportPlatform3DPdf
 } from './utils/pdfExport';
+import {
+  exportPlatform3DWordReport,
+  exportStructuralWordReport,
+  exportLiftingWordReport,
+  exportCompleteEngineeringWordReport,
+} from './utils/wordReportExport';
 import { WalkthroughGuide } from './components/WalkthroughGuide';
 import { StructuralCalculator } from './components/StructuralCalculator';
 import { LiftingCalculator } from './components/LiftingCalculator';
 import { Platform3DCalculator } from './components/Platform3DCalculator';
+import { FrameSketch3DCalculator } from './components/FrameSketch3DCalculator';
 import { EN1090Documentation } from './components/EN1090Documentation';
 import { EurocodeLibraryViewer } from './components/EurocodeLibraryViewer';
 import { DownloadAppModal } from './components/DownloadAppModal';
 import { SolidWorksIntegration } from './components/SolidWorksIntegration';
+import { MaterialLibrary } from './components/MaterialLibrary';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 
+const DEFAULT_CUSTOM_SECTIONS: SteelSection[] = [
+  {
+    id: 'custom-shs-200-200-5',
+    designation: 'SHS 200 × 200 × 5.0 (User Profile)',
+    category: 'SHS',
+    depth: 200,
+    width: 200,
+    webThickness: 5.0,
+    flangeThickness: 5.0,
+    massPerMeter: 30.1,
+    area: 38.4,
+    secondMomentOfAreaY: 2473,
+    plasticSectionModulusY: 285,
+    elasticSectionModulusY: 247,
+  },
+];
+
+const DEFAULT_SAVED_MATERIALS: SavedCustomMaterial[] = [
+  {
+    id: 'mat-alu-6082-t6',
+    name: 'Aluminum 6082-T6 (EN AW-6082)',
+    fyMpa: 250,
+    fuMpa: 295,
+    eModulusGpa: 70,
+    densityKgPerM3: 2700,
+    gammaM0: 1.10,
+    gammaM1: 1.10,
+    isStainlessOrAlloy: true,
+    createdAt: '2026-10-15',
+    source: 'Default Template',
+  },
+];
+
+function loadStoredJson<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'walkthrough' | 'structural' | 'lifting' | 'platform3d' | 'compliance' | 'solidworks' | 'library'>('walkthrough');
+  const [activeTab, setActiveTab] = useState<'walkthrough' | 'structural' | 'lifting' | 'platform3d' | 'sketch3d' | 'compliance' | 'solidworks' | 'materials' | 'library'>('walkthrough');
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
   const [isPdfMenuOpen, setIsPdfMenuOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingWord, setIsExportingWord] = useState(false);
   const isOnline = useOnlineStatus();
 
   // Photo attachments for calculations and reports (USER REQUESTED FEATURE)
@@ -62,11 +126,11 @@ export default function App() {
 
   // Project Metadata State
   const [metadata, setMetadata] = useState<ProjectMetadata>({
-    projectName: 'Commercial Distribution Centre Frame',
+    projectName: 'SYSPAL Stainless Access Platform & Frame',
     projectNumber: 'PRJ-2026-1090',
-    clientName: 'Apex Logistics Infrastructure',
-    fabricatorName: 'EuroSteel Engineering Works Ltd',
-    responsibleWeldingCoordinator: 'John Davies (IWE / RWC)',
+    clientName: 'SYSPAL Process & Hygiene Solutions',
+    fabricatorName: 'SYSPAL Ltd',
+    responsibleWeldingCoordinator: 'Neil Biggs (IWE / RWC)',
     fpcCertificateNumber: '0086-CPR-654321',
     notifiedBodyNumber: '0086',
     consequenceClass: 'CC2',
@@ -75,41 +139,58 @@ export default function App() {
     executionClass: 'EXC2',
     executionStandard: 'EN 1090-2:2018',
     declarationDate: '2026-10-15',
-    componentMark: 'BM-101',
-    intendedUse: 'Load-bearing roof and floor framing steelwork',
-    signatoryName: 'John Davies',
+    componentMark: 'SYS-PF-101',
+    intendedUse: 'Load-bearing hygienic stainless & structural access steelwork',
+    signatoryName: 'Neil Biggs',
     signatoryRole: 'Responsible Welding Coordinator (ISO 14731 / RWC)',
-    signatoryCompany: 'EuroSteel Engineering Works Ltd',
+    signatoryCompany: 'SYSPAL Ltd',
     signatoryRegistrationNo: 'IWE-UK-4892',
     signatureDate: '2026-10-15',
     signatureDataUrl: '',
     isDocumentSigned: false,
   });
 
-  // Custom User Beams Library (e.g. SHS 200 x 200 x 5)
-  const [customSections, setCustomSections] = useState<SteelSection[]>([
-    {
-      id: 'custom-shs-200-200-5',
-      designation: 'SHS 200 × 200 × 5.0 (User Profile)',
-      category: 'SHS',
-      depth: 200,
-      width: 200,
-      webThickness: 5.0,
-      flangeThickness: 5.0,
-      massPerMeter: 30.1,
-      area: 38.4,
-      secondMomentOfAreaY: 2473,
-      plasticSectionModulusY: 285,
-      elasticSectionModulusY: 247,
-    },
-  ]);
+  // Custom User Beams & Material Library (persisted in localStorage)
+  const [customSections, setCustomSections] = useState<SteelSection[]>(() =>
+    loadStoredJson<SteelSection[]>('syspal_custom_sections_v1', DEFAULT_CUSTOM_SECTIONS)
+  );
+  const [savedMaterials, setSavedMaterials] = useState<SavedCustomMaterial[]>(() =>
+    loadStoredJson<SavedCustomMaterial[]>('syspal_custom_materials_v1', DEFAULT_SAVED_MATERIALS)
+  );
+
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem('syspal_custom_sections_v1', JSON.stringify(customSections));
+    } catch {
+      // ignore storage errors
+    }
+  }, [customSections]);
+
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem('syspal_custom_materials_v1', JSON.stringify(savedMaterials));
+    } catch {
+      // ignore storage errors
+    }
+  }, [savedMaterials]);
 
   const handleAddCustomSection = (newSec: SteelSection) => {
-    setCustomSections(prev => [newSec, ...prev.filter(s => s.id !== newSec.id)]);
+    setCustomSections(prev => [newSec, ...prev.filter(s => s.id !== newSec.id && s.designation !== newSec.designation)]);
   };
 
   const handleDeleteCustomSection = (id: string) => {
     setCustomSections(prev => prev.filter(s => s.id !== id));
+  };
+
+  const handleAddSavedMaterial = (mat: SavedCustomMaterial) => {
+    setSavedMaterials(prev => [
+      mat,
+      ...prev.filter(m => m.id !== mat.id && !(m.name.trim().toLowerCase() === mat.name.trim().toLowerCase() && m.fyMpa === mat.fyMpa)),
+    ]);
+  };
+
+  const handleDeleteSavedMaterial = (id: string) => {
+    setSavedMaterials(prev => prev.filter(m => m.id !== id));
   };
 
   // Structural Calculation Inputs
@@ -216,10 +297,54 @@ export default function App() {
     platformLengthMeters: 4.5,
     platformDepthMeters: 2.5,
     platformHeightMeters: 2.4,
+    numberOfStories: 1,
     legsQuantity: 4,
-    perimeterBeamSectionId: 'ub-254-146-31',
-    columnSectionId: 'shs-150-150-6',
-    steelGrade: 'S355',
+    supportSpacingMode: 'by_leg_quantity',
+    supportDistanceMeters: 1.5,
+    topFrameBoxSupports: {
+      placementMode: 'auto_grid',
+      orientation: 'transverse_z',
+      boxSectionId: 'shs-60-60-5-304l',
+      autoSpacingMeters: 0.75,
+      customPositionsMeters: [1.5, 3.0],
+      zSupports: {
+        enabled: true,
+        placementMode: 'auto_grid',
+        sectionId: 'shs-60-60-5-304l',
+        boxSpec: { useCustomSize: false, widthMm: 60, depthMm: 60, thicknessMm: 5 },
+        autoSpacingMeters: 0.75,
+        customPositionsMeters: [1.5, 3.0],
+      },
+      xSupports: {
+        enabled: false,
+        placementMode: 'auto_grid',
+        sectionId: 'shs-60-60-5-304l',
+        boxSpec: { useCustomSize: false, widthMm: 60, depthMm: 60, thicknessMm: 5 },
+        autoSpacingMeters: 0.85,
+        customPositionsMeters: [1.25],
+      },
+    },
+    floorStringerConfig: {
+      enabled: false,
+      floorAngleDeg: 5,
+      slopeDirection: 'up_right',
+      stringerType: 'plate_thickness',
+      stringerThicknessMm: 6,
+      stringerDepthMm: 150,
+      stringerFlangeMm: 0,
+      stringerSectionId: 'rhs-200-100-6',
+      stringerSpacingMeters: 0.5,
+      treadPlateThicknessMm: 6,
+    },
+    perimeterBeamSectionId: 'shs-150-150-4.5-304l',
+    columnSectionId: 'shs-150-150-4.5-304l',
+    verticalSupportSpec: {
+      useCustomSize: false,
+      widthMm: 150,
+      depthMm: 150,
+      thicknessMm: 4.5,
+    },
+    steelGrade: '304L',
     useCustomMaterial: false,
     customMaterial: {
       name: 'Aluminum 6082-T6 (EN AW-6082)',
@@ -239,6 +364,7 @@ export default function App() {
     stairEdgeAlignment: 'center',
     includeTopLanding: true,
     topLandingLengthMeters: 1.0,
+    topLandingWidthMeters: 1.4,
     landingSupportType: 'two_support_legs',
     stairFlightDirection: 'straight',
     stairWidthMeters: 1.0,
@@ -248,7 +374,17 @@ export default function App() {
     deflectionLimitRatio: 360,
     baseSupportType: 'bolted_baseplates',
     cornerCapacityKg: 3500,
+    baseplateCapacityConfig: {
+      useCalculatedCapacity: true,
+      plateWidthMm: 250,
+      plateLengthMm: 250,
+      plateThicknessMm: 12,
+      plateGrade: '304L',
+      substrateType: 'concrete_c25_30',
+      slabThicknessMm: 150,
+    },
     remoteMass: {
+      id: 'rm-1',
       enabled: true,
       label: 'Pump & Valve Skid',
       massKg: 650,
@@ -257,8 +393,116 @@ export default function App() {
       footprintXMeters: 0.9,
       footprintZMeters: 0.8,
       loadCategory: 'dead_gk',
+      storyLevel: 1,
     },
+    remoteMasses: [
+      {
+        id: 'rm-1',
+        enabled: true,
+        label: 'Pump & Valve Skid',
+        massKg: 650,
+        positionXMeters: 1.5,
+        positionZMeters: 1.8,
+        footprintXMeters: 0.9,
+        footprintZMeters: 0.8,
+        loadCategory: 'dead_gk',
+        storyLevel: 1,
+      },
+    ],
+    cutout: {
+      id: 'cut-1',
+      enabled: false,
+      label: 'Process Silo #1',
+      shape: 'circular',
+      widthXMeters: 1.3,
+      depthZMeters: 1.3,
+      diameterMeters: 1.4,
+      centerXMeters: 2.25,
+      centerZMeters: 1.25,
+      includeGuardrails: true,
+      showEquipmentGhost: true,
+      boxLegsAroundCutout: true,
+      equipmentHeightMeters: 3.6,
+      breachScope: 'all_stories',
+      breachStoryLevel: 1,
+    },
+    cutouts: [
+      {
+        id: 'cut-1',
+        enabled: false,
+        label: 'Process Silo #1',
+        shape: 'circular',
+        widthXMeters: 1.3,
+        depthZMeters: 1.3,
+        diameterMeters: 1.4,
+        centerXMeters: 2.25,
+        centerZMeters: 1.25,
+        includeGuardrails: true,
+        showEquipmentGhost: true,
+        boxLegsAroundCutout: true,
+        equipmentHeightMeters: 3.6,
+        breachScope: 'all_stories',
+        breachStoryLevel: 1,
+      },
+    ],
+    boltConnections: [
+      {
+        id: 'bp-1',
+        enabled: true,
+        label: 'Leg Floor Anchor Baseplate',
+        forceSource: 'leg_baseplate',
+        plateWidthMm: 250,
+        plateHeightMm: 250,
+        plateThicknessMm: 12,
+        plateGrade: '304L',
+        boltSize: 'M16',
+        boltGrade: 'A4-70',
+        holes: [
+          { id: 'h1', xMm: -90, yMm: 90 },
+          { id: 'h2', xMm: 90, yMm: 90 },
+          { id: 'h3', xMm: -90, yMm: -90 },
+          { id: 'h4', xMm: 90, yMm: -90 },
+        ],
+      },
+      {
+        id: 'bp-2',
+        enabled: true,
+        label: 'Beam-to-Leg End Plate',
+        forceSource: 'beam_to_leg_endplate',
+        plateWidthMm: 180,
+        plateHeightMm: 180,
+        plateThicknessMm: 12,
+        plateGrade: '304L',
+        boltSize: 'M12',
+        boltGrade: 'A4-70',
+        holes: [
+          { id: 'h1', xMm: -55, yMm: 55 },
+          { id: 'h2', xMm: 55, yMm: 55 },
+          { id: 'h3', xMm: -55, yMm: -55 },
+          { id: 'h4', xMm: 55, yMm: -55 },
+        ],
+      },
+    ],
+    modularSplitConfig: {
+      enabled: false,
+      splitCountAlongX: 2,
+      splitCountAlongZ: 1,
+      plateWidthMm: 200,
+      plateHeightMm: 200,
+      plateThicknessMm: 12,
+      plateGrade: '304L',
+      boltSize: 'M12',
+      boltGrade: 'A4-70',
+      boltsPerFlange: 4,
+      weldThroatMm: 5,
+    },
+    weldMapping: createDefaultWeldMappingConfig('304L'),
   });
+
+  // Top-Frame Rough Sketch to 3D Platform Inputs
+  const [sketchInputs, setSketchInputs] = useState<SketchPlatformInputs>(() =>
+    createDefaultSketchPlatformInputs('304L')
+  );
 
   // Real-time calculations
   const structuralResults = calculateStructuralBeam(structuralInputs, customSections);
@@ -267,6 +511,10 @@ export default function App() {
     gammaM2: structuralInputs.partialSafetyFactors?.gammaM2
   });
   const platform3dResults = calculateAccessPlatform3D(platform3dInputs, customSections);
+  const sketchResults = useMemo(
+    () => calculateSketchPlatform(sketchInputs, customSections),
+    [sketchInputs, customSections]
+  );
 
   // Quick Preset Handler
   const handleApplyPreset = (presetKey: 'mezzanine' | 'crane_girder' | 'canopy') => {
@@ -403,24 +651,26 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
       {/* 3-ZONE TOP BAR CONTRACT */}
-      <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-8 no-print sticky top-0 z-40">
-        {/* Zone 1: Single text element wordmark */}
+      <header className="bg-white border-b border-slate-200 px-4 xl:px-6 py-4 flex items-center justify-between gap-4 xl:gap-6 no-print sticky top-0 z-40">
+        {/* Zone 1: SYSPAL Corporate Crimson & White Wordmark */}
         <a
           href="#/"
           onClick={(e) => { e.preventDefault(); setActiveTab('walkthrough'); }}
-          className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+          className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 inline-flex items-center gap-2.5"
         >
-          <span className="text-indigo-900 font-extrabold">EuroStruct 1090</span>
-          <span className="text-xs text-slate-500 font-normal hidden sm:inline">· Eurocode & Lifting Suite</span>
+          <span className="bg-syspal-red text-white px-2.5 py-1 rounded-sm font-extrabold text-sm tracking-[0.14em] leading-none shadow-xs">
+            SYSPAL
+          </span>
+          <span className="text-xs text-slate-500 font-semibold hidden 2xl:inline">Structural &amp; Lifting</span>
         </a>
 
-        {/* Zone 2: 4–5 single-line clean text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-slate-600">
+        {/* Zone 2: Single-line clean text navigation links */}
+        <nav className="hidden lg:flex items-center gap-4 xl:gap-5 text-xs font-semibold text-slate-600 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('walkthrough')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'walkthrough' ? 'text-indigo-950 font-bold border-b-2 border-indigo-900 pb-0.5' : 'hover:text-slate-900'
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeTab === 'walkthrough' ? 'text-syspal-charcoal font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
             }`}
           >
             Information Guide
@@ -428,8 +678,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('structural')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'structural' ? 'text-indigo-950 font-bold border-b-2 border-indigo-900 pb-0.5' : 'hover:text-slate-900'
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeTab === 'structural' ? 'text-syspal-charcoal font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
             }`}
           >
             Structural Calcs
@@ -437,8 +687,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('lifting')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'lifting' ? 'text-indigo-950 font-bold border-b-2 border-indigo-900 pb-0.5' : 'hover:text-slate-900'
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeTab === 'lifting' ? 'text-syspal-charcoal font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
             }`}
           >
             Safe Lifting
@@ -446,17 +696,27 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('platform3d')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'platform3d' ? 'text-indigo-950 font-bold border-b-2 border-indigo-900 pb-0.5' : 'hover:text-slate-900'
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeTab === 'platform3d' ? 'text-syspal-charcoal font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
             }`}
           >
             3D Platform
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('sketch3d')}
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
+              activeTab === 'sketch3d' ? 'text-syspal-red font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5 text-syspal-red" />
+            <span>Weld Tab</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('compliance')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'compliance' ? 'text-indigo-950 font-bold border-b-2 border-indigo-900 pb-0.5' : 'hover:text-slate-900'
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeTab === 'compliance' ? 'text-syspal-charcoal font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
             }`}
           >
             1090 Documentation
@@ -464,18 +724,27 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('solidworks')}
-            className={`whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-1.5 ${
-              activeTab === 'solidworks' ? 'text-rose-700 font-bold border-b-2 border-rose-600 pb-0.5' : 'hover:text-rose-700'
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+              activeTab === 'solidworks' ? 'text-syspal-red font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
             }`}
           >
-            <Box className="w-3.5 h-3.5 text-rose-600" />
+            <Box className="w-3.5 h-3.5 text-syspal-red" />
             <span>SolidWorks CAD</span>
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('materials')}
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeTab === 'materials' ? 'text-syspal-charcoal font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
+            }`}
+          >
+            Material Library ({customSections.length + savedMaterials.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('library')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'library' ? 'text-indigo-950 font-bold border-b-2 border-indigo-900 pb-0.5' : 'hover:text-slate-900'
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeTab === 'library' ? 'text-syspal-charcoal font-bold border-b-2 border-syspal-red pb-0.5' : 'hover:text-syspal-charcoal'
             }`}
           >
             Eurocode Library
@@ -484,18 +753,54 @@ export default function App() {
 
         {/* Zone 3: Actions */}
         <div className="flex items-center gap-2.5 shrink-0 relative">
-          {/* Global Export PDF Dropdown (USER REQUESTED FEATURE) */}
+          {/* One-Push Technical Word (.docx) Pass Report Button */}
+          <button
+            type="button"
+            disabled={isExportingWord}
+            onClick={async () => {
+              setIsExportingWord(true);
+              try {
+                if (activeTab === 'platform3d') {
+                  await exportPlatform3DWordReport({ inputs: platform3dInputs, results: platform3dResults, customSections, metadata });
+                } else if (activeTab === 'structural') {
+                  await exportStructuralWordReport({ inputs: structuralInputs, results: structuralResults, customSections, metadata });
+                } else if (activeTab === 'lifting') {
+                  await exportLiftingWordReport({ inputs: liftingInputs, results: liftingResults, metadata });
+                } else {
+                  await exportCompleteEngineeringWordReport({
+                    metadata,
+                    structuralInputs,
+                    structuralResults,
+                    liftingInputs,
+                    liftingResults,
+                    platform3dInputs,
+                    platform3dResults,
+                    customSections,
+                  });
+                }
+              } finally {
+                setIsExportingWord(false);
+              }
+            }}
+            className="px-3.5 py-2 text-xs font-bold text-syspal-charcoal bg-white hover:bg-syspal-tint border border-slate-300 hover:border-syspal-tint-border rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+            title="One-push Microsoft Word (.docx) technical engineering report explaining how all calculations pass"
+          >
+            <FileText className="w-3.5 h-3.5 text-syspal-red" />
+            <span>{isExportingWord ? 'Building Word...' : 'Word Report (.docx)'}</span>
+          </button>
+
+          {/* Global Export PDF Dropdown */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setIsPdfMenuOpen(!isPdfMenuOpen)}
               disabled={isExportingPdf}
-              className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 border border-indigo-700 rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-red hover:bg-syspal-red-hover border border-syspal-red rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
               title="Export calculations, diagrams, and photos to certified PDF reports"
             >
-              <FileDown className="w-3.5 h-3.5 text-indigo-300" />
+              <FileDown className="w-3.5 h-3.5 text-rose-100" />
               <span>{isExportingPdf ? 'Exporting PDF...' : 'Export to PDF'}</span>
-              <ChevronDown className={`w-3.5 h-3.5 text-indigo-300 transition-transform ${isPdfMenuOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`w-3.5 h-3.5 text-rose-100 transition-transform ${isPdfMenuOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {isPdfMenuOpen && (
@@ -505,7 +810,7 @@ export default function App() {
               >
                 <div className="px-3 py-1.5 border-b border-slate-100">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                    Certified PDF Export Suite
+                    SYSPAL Certified PDF Suite
                   </span>
                   <span className="text-xs font-semibold text-slate-700">
                     Includes inputs, formulas, diagrams & photos
@@ -523,7 +828,7 @@ export default function App() {
                           await exportStructuralPdf({ inputs: structuralInputs, results: structuralResults, customSections, metadata, photo: structuralPhoto });
                         } else if (activeTab === 'lifting') {
                           await exportLiftingPdf({ inputs: liftingInputs, results: liftingResults, metadata, photo: liftingPhoto });
-                        } else if (activeTab === 'platform3d') {
+                        } else if (activeTab === 'platform3d' || activeTab === 'sketch3d') {
                           await exportPlatform3DPdf({ inputs: platform3dInputs, results: platform3dResults, customSections, metadata });
                         } else if (activeTab === 'compliance') {
                           await exportCompleteDossierPdf({ metadata, structuralInputs, structuralResults, liftingInputs, liftingResults, customSections, structuralPhoto, liftingPhoto, compliancePhoto });
@@ -538,13 +843,13 @@ export default function App() {
                         setIsExportingPdf(false);
                       }
                     }}
-                    className="w-full text-left px-3.5 py-2 hover:bg-indigo-50 text-indigo-950 font-bold flex items-center justify-between transition-colors"
+                    className="w-full text-left px-3.5 py-2 hover:bg-syspal-tint text-syspal-charcoal font-bold flex items-center justify-between transition-colors"
                   >
                     <span className="flex items-center gap-2">
-                      <FileDown className="w-4 h-4 text-indigo-600" />
+                      <FileDown className="w-4 h-4 text-syspal-red" />
                       <span>Export Current Page ({activeTab.toUpperCase()})</span>
                     </span>
-                    <span className="text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded font-mono">Active</span>
+                    <span className="text-[10px] bg-syspal-tint text-syspal-red border border-syspal-tint-border px-1.5 py-0.5 rounded font-mono">Active</span>
                   </button>
 
                   <div className="h-px bg-slate-100 my-1" />
@@ -596,7 +901,7 @@ export default function App() {
                     }}
                     className="w-full text-left px-3.5 py-2 hover:bg-slate-50 text-slate-800 flex items-center gap-2 transition-colors"
                   >
-                    <Box className="w-4 h-4 text-indigo-600" />
+                    <Box className="w-4 h-4 text-syspal-red" />
                     <span>3D Access Platform Report (PDF)</span>
                   </button>
 
@@ -630,7 +935,7 @@ export default function App() {
                     }}
                     className="w-full text-left px-3.5 py-2 hover:bg-slate-50 text-slate-800 flex items-center gap-2 transition-colors"
                   >
-                    <Box className="w-4 h-4 text-rose-500" />
+                    <Box className="w-4 h-4 text-syspal-red" />
                     <span>SolidWorks CAD & Equations Spec (PDF)</span>
                   </button>
 
@@ -658,10 +963,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsDownloadModalOpen(true)}
-            className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-950 hover:bg-indigo-900 border border-indigo-800 rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-xs"
+            className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-charcoal hover:bg-zinc-900 border border-syspal-charcoal rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
             title="Open on Any PC · Install as Desktop Application"
           >
-            <Laptop className="w-3.5 h-3.5 text-indigo-400" />
+            <Laptop className="w-3.5 h-3.5 text-rose-400" />
             <span className="hidden sm:inline">Open on Any PC</span>
           </button>
           <button
@@ -670,7 +975,7 @@ export default function App() {
               setActiveTab('compliance');
               setTimeout(() => window.print(), 100);
             }}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-xs inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5 text-slate-600" />
             <span className="hidden sm:inline">Print</span>
@@ -687,53 +992,67 @@ export default function App() {
       )}
 
       {/* Mobile Tab Navigation */}
-      <div className="md:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between overflow-x-auto gap-3 text-xs font-semibold no-print">
+      <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between overflow-x-auto gap-3 text-xs font-semibold no-print">
         <button
           type="button"
           onClick={() => setActiveTab('walkthrough')}
-          className={`whitespace-nowrap py-1 ${activeTab === 'walkthrough' ? 'text-indigo-900 font-bold' : 'text-slate-600'}`}
+          className={`whitespace-nowrap py-1 ${activeTab === 'walkthrough' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           Guide
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('structural')}
-          className={`whitespace-nowrap py-1 ${activeTab === 'structural' ? 'text-indigo-900 font-bold' : 'text-slate-600'}`}
+          className={`whitespace-nowrap py-1 ${activeTab === 'structural' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           Structural
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('lifting')}
-          className={`whitespace-nowrap py-1 ${activeTab === 'lifting' ? 'text-indigo-900 font-bold' : 'text-slate-600'}`}
+          className={`whitespace-nowrap py-1 ${activeTab === 'lifting' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           Lifting
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('platform3d')}
-          className={`whitespace-nowrap py-1 ${activeTab === 'platform3d' ? 'text-indigo-900 font-bold' : 'text-slate-600'}`}
+          className={`whitespace-nowrap py-1 ${activeTab === 'platform3d' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           3D Platform
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('sketch3d')}
+          className={`whitespace-nowrap py-1 ${activeTab === 'sketch3d' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
+        >
+          Weld Tab
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('compliance')}
-          className={`whitespace-nowrap py-1 ${activeTab === 'compliance' ? 'text-indigo-900 font-bold' : 'text-slate-600'}`}
+          className={`whitespace-nowrap py-1 ${activeTab === 'compliance' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           1090 Dossier
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('solidworks')}
-          className={`whitespace-nowrap py-1 ${activeTab === 'solidworks' ? 'text-rose-700 font-bold' : 'text-slate-600'}`}
+          className={`whitespace-nowrap py-1 ${activeTab === 'solidworks' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           SolidWorks
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('materials')}
+          className={`whitespace-nowrap py-1 ${activeTab === 'materials' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
+        >
+          Material Library
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('library')}
-          className={`whitespace-nowrap py-1 ${activeTab === 'library' ? 'text-indigo-900 font-bold' : 'text-slate-600'}`}
+          className={`whitespace-nowrap py-1 ${activeTab === 'library' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           Library
         </button>
@@ -788,8 +1107,43 @@ export default function App() {
             customSections={customSections}
             onAddCustomSection={handleAddCustomSection}
             onDeleteCustomSection={handleDeleteCustomSection}
+            savedMaterials={savedMaterials}
+            onSaveCustomMaterial={handleAddSavedMaterial}
             metadata={metadata}
             onExportPdf={() => exportPlatform3DPdf({ inputs: platform3dInputs, results: platform3dResults, customSections, metadata })}
+            onExportWord={() => exportPlatform3DWordReport({ inputs: platform3dInputs, results: platform3dResults, customSections, metadata })}
+          />
+        )}
+
+        {activeTab === 'sketch3d' && (
+          <FrameSketch3DCalculator
+            inputs={sketchInputs}
+            setInputs={setSketchInputs}
+            results={sketchResults}
+            customSections={customSections}
+            onAddCustomSection={handleAddCustomSection}
+            savedMaterials={savedMaterials}
+            onSaveCustomMaterial={handleAddSavedMaterial}
+            onImportFromPlatform3D={() =>
+              setSketchInputs(convertPlatform3DToSketchInputs(platform3dInputs, platform3dResults))
+            }
+            onTransferToPlatform3D={(lengthM, depthM, heightM, steelGrade) => {
+              setPlatform3dInputs((prev) => ({
+                ...applyDrawnTopFrameToPlatform3D(sketchInputs, prev),
+                platformLengthMeters: Math.max(0.8, Number(lengthM.toFixed(2))),
+                platformDepthMeters: Math.max(0.8, Number(depthM.toFixed(2))),
+                platformHeightMeters: heightM,
+                steelGrade,
+                weldMapping: sketchInputs.weldMapping
+                  ? {
+                      ...sketchInputs.weldMapping,
+                      categorySpecs: { ...sketchInputs.weldMapping.categorySpecs },
+                      jointOverrides: { ...sketchInputs.weldMapping.jointOverrides },
+                    }
+                  : prev.weldMapping,
+              }));
+              setActiveTab('platform3d');
+            }}
           />
         )}
 
@@ -818,6 +1172,116 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'materials' && (
+          <MaterialLibrary
+            customSections={customSections}
+            onAddCustomSection={handleAddCustomSection}
+            onDeleteCustomSection={handleDeleteCustomSection}
+            savedMaterials={savedMaterials}
+            onAddSavedMaterial={handleAddSavedMaterial}
+            onDeleteSavedMaterial={handleDeleteSavedMaterial}
+            structuralInputs={structuralInputs}
+            platform3dInputs={platform3dInputs}
+            onApplySectionToStructural={(sectionId) =>
+              setStructuralInputs(prev => ({ ...prev, sectionId }))
+            }
+            onApplySectionToPlatform3D={(target, sectionId) => {
+              setPlatform3dInputs(prev => {
+                if (target === 'beam') {
+                  return { ...prev, perimeterBeamSectionId: sectionId };
+                }
+                if (target === 'column') {
+                  return {
+                    ...prev,
+                    columnSectionId: sectionId,
+                    verticalSupportSpec: {
+                      ...(prev.verticalSupportSpec || { widthMm: 150, depthMm: 150, thicknessMm: 4.5 }),
+                      useCustomSize: false,
+                    },
+                  };
+                }
+                if (target === 'stringer') {
+                  return {
+                    ...prev,
+                    floorStringerConfig: {
+                      ...(prev.floorStringerConfig || {
+                        enabled: true,
+                        floorAngleDeg: 5,
+                        slopeDirection: 'up_right',
+                        stringerSpacingMeters: 0.5,
+                        treadPlateThicknessMm: 6,
+                        stringerSectionId: sectionId,
+                      }),
+                      stringerType: 'standard_section',
+                      stringerSectionId: sectionId,
+                    },
+                  };
+                }
+                const box = prev.topFrameBoxSupports || {
+                  placementMode: 'auto_grid' as const,
+                  orientation: 'transverse_z' as const,
+                  boxSectionId: sectionId,
+                  autoSpacingMeters: 0.75,
+                  customPositionsMeters: [1.5, 3.0],
+                };
+                if (target === 'z_support') {
+                  return {
+                    ...prev,
+                    topFrameBoxSupports: {
+                      ...box,
+                      boxSectionId: sectionId,
+                      zSupports: {
+                        ...(box.zSupports || {
+                          enabled: true,
+                          placementMode: 'auto_grid',
+                          sectionId,
+                          autoSpacingMeters: 0.75,
+                          customPositionsMeters: [1.5],
+                        }),
+                        enabled: true,
+                        sectionId,
+                        boxSpec: {
+                          ...(box.zSupports?.boxSpec || { widthMm: 60, depthMm: 60, thicknessMm: 5 }),
+                          useCustomSize: false,
+                        },
+                      },
+                    },
+                  };
+                }
+                return {
+                  ...prev,
+                  topFrameBoxSupports: {
+                    ...box,
+                    xSupports: {
+                      ...(box.xSupports || {
+                        enabled: true,
+                        placementMode: 'auto_grid',
+                        sectionId,
+                        autoSpacingMeters: 0.85,
+                        customPositionsMeters: [1.25],
+                      }),
+                      enabled: true,
+                      sectionId,
+                      boxSpec: {
+                        ...(box.xSupports?.boxSpec || { widthMm: 60, depthMm: 60, thicknessMm: 5 }),
+                        useCustomSize: false,
+                      },
+                    },
+                  },
+                };
+              });
+            }}
+            onApplyMaterialToPlatform3D={(mat) =>
+              setPlatform3dInputs(prev => ({
+                ...prev,
+                useCustomMaterial: true,
+                customMaterial: mat,
+              }))
+            }
+            onNavigateToTab={(tab) => setActiveTab(tab)}
+          />
+        )}
+
         {activeTab === 'library' && (
           <EurocodeLibraryViewer />
         )}
@@ -827,12 +1291,12 @@ export default function App() {
       <footer className="bg-white border-t border-slate-200 py-6 px-6 text-center text-xs text-slate-500 no-print mt-12">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-slate-700">EuroStruct 1090</span>
+            <span className="bg-syspal-red text-white px-2 py-0.5 rounded-sm font-extrabold tracking-[0.12em] text-[10px]">SYSPAL</span>
             <span aria-hidden="true">·</span>
-            <span>Compliance with EN 1090-1, EN 1090-2, EN 1993-1-1, and EN 13155</span>
+            <span>Compliance with EN 1090-1, EN 1090-2, EN 1993-1-1, EN 1993-1-4 &amp; EN 13155</span>
           </div>
           <div className="text-slate-400">
-            Certified calculation formulas for European & UK structural steel fabrication
+            Stainless steel &amp; structural engineering calculation suite · Broseley, UK
           </div>
         </div>
       </footer>

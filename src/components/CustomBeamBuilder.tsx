@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Check, Sparkles, Trash2, X, Info, Ruler } from 'lucide-react';
 import { SteelSection } from '../types';
 import { calculateSectionProperties } from '../data/steelSections';
+import { NumericInput } from './NumericInput';
 
 interface CustomBeamBuilderProps {
   onAddSection: (section: SteelSection) => void;
@@ -73,7 +74,7 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
         {/* Modal Header */}
         <div className="flex items-center justify-between p-6 border-b border-slate-100">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-700 uppercase tracking-wider">
+            <div className="flex items-center gap-2 text-xs font-semibold text-syspal-red uppercase tracking-wider">
               <span>Section Library Extension</span>
               <span aria-hidden="true">·</span>
               <span>Eurocode Geometric Properties</span>
@@ -103,9 +104,9 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
             <button
               type="button"
               onClick={() => handleApplyPreset('shs200')}
-              className="px-2.5 py-1 text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md border border-indigo-200 transition-colors inline-flex items-center gap-1"
+              className="px-2.5 py-1 text-xs font-medium bg-syspal-tint hover:bg-rose-100 text-syspal-red rounded-md border border-syspal-tint-border transition-colors inline-flex items-center gap-1"
             >
-              <Sparkles className="w-3 h-3 text-indigo-600" />
+              <Sparkles className="w-3 h-3 text-syspal-red" />
               <span>SHS 200 × 200 × 5 (Example)</span>
             </button>
             <button
@@ -143,7 +144,7 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
                       setDesignation(`Custom Girder ${depth} × ${width} × ${webThickness}/${flangeThickness}`);
                     }
                   }}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-syspal-red"
                 >
                   <option value="SHS">SHS: Square Hollow Section</option>
                   <option value="RHS">RHS: Rectangular Hollow Section</option>
@@ -168,13 +169,12 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-slate-600">Depth h (mm)</label>
-                  <input
-                    type="number"
-                    min="20"
-                    step="5"
+                  <NumericInput
+                    min={20}
+                    step={5}
+                    fallback={20}
                     value={depth}
-                    onChange={(e) => {
-                      const val = Math.max(20, parseFloat(e.target.value) || 0);
+                    onChangeValue={(val) => {
                       setDepth(val);
                       if (shape === 'SHS') setWidth(val);
                     }}
@@ -184,13 +184,13 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-slate-600">Width b (mm)</label>
-                  <input
-                    type="number"
-                    min="20"
-                    step="5"
+                  <NumericInput
+                    min={20}
+                    step={5}
+                    fallback={20}
                     value={shape === 'SHS' ? depth : width}
                     disabled={shape === 'SHS'}
-                    onChange={(e) => setWidth(Math.max(20, parseFloat(e.target.value) || 0))}
+                    onChangeValue={(val) => setWidth(val)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900 disabled:bg-slate-100"
                   />
                 </div>
@@ -199,13 +199,12 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
                   <label className="text-[11px] font-semibold text-slate-600">
                     {shape === 'SHS' || shape === 'RHS' || shape === 'CHS' ? 'Wall Thickness t (mm)' : 'Web Thickness tw (mm)'}
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.5"
+                  <NumericInput
+                    min={1}
+                    step={0.5}
+                    fallback={1}
                     value={webThickness}
-                    onChange={(e) => {
-                      const val = Math.max(1, parseFloat(e.target.value) || 0);
+                    onChangeValue={(val) => {
                       setWebThickness(val);
                       if (shape === 'SHS' || shape === 'RHS') setFlangeThickness(val);
                     }}
@@ -216,12 +215,12 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
                 {shape !== 'SHS' && shape !== 'RHS' && shape !== 'CHS' && (
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-slate-600">Flange Thickness tf (mm)</label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="0.5"
+                    <NumericInput
+                      min={1}
+                      step={0.5}
+                      fallback={1}
                       value={flangeThickness}
-                      onChange={(e) => setFlangeThickness(Math.max(1, parseFloat(e.target.value) || 0))}
+                      onChangeValue={(val) => setFlangeThickness(val)}
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                     />
                   </div>
@@ -240,27 +239,27 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
                   {shape === 'SHS' || shape === 'RHS' ? (
                     <g>
                       {/* Outer rectangle */}
-                      <rect x="35" y="15" width="90" height="90" fill="#1e293b" stroke="#38bdf8" strokeWidth="2" rx="4" />
+                      <rect x="35" y="15" width="90" height="90" fill="#18181b" stroke="#fb7185" strokeWidth="2" rx="4" />
                       {/* Inner hollow cutout */}
-                      <rect x="42" y="22" width="76" height="76" fill="#020617" stroke="#38bdf8" strokeWidth="1" rx="2" />
+                      <rect x="42" y="22" width="76" height="76" fill="#09090b" stroke="#fb7185" strokeWidth="1" rx="2" />
                       {/* Dimension labels */}
                       <text x="80" y="65" fill="#e2e8f0" fontSize="9" textAnchor="middle">{depth}×{width}×{webThickness}</text>
                     </g>
                   ) : shape === 'CHS' ? (
                     <g>
-                      <circle cx="80" cy="60" r="45" fill="#1e293b" stroke="#38bdf8" strokeWidth="2" />
-                      <circle cx="80" cy="60" r="38" fill="#020617" stroke="#38bdf8" strokeWidth="1" />
+                      <circle cx="80" cy="60" r="45" fill="#18181b" stroke="#fb7185" strokeWidth="2" />
+                      <circle cx="80" cy="60" r="38" fill="#09090b" stroke="#fb7185" strokeWidth="1" />
                       <text x="80" y="63" fill="#e2e8f0" fontSize="9" textAnchor="middle">⌀{depth}×{webThickness}</text>
                     </g>
                   ) : (
                     <g>
                       {/* I-beam shape */}
                       {/* Top Flange */}
-                      <rect x="35" y="15" width="90" height="15" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.5" />
+                      <rect x="35" y="15" width="90" height="15" fill="#18181b" stroke="#fb7185" strokeWidth="1.5" />
                       {/* Web */}
-                      <rect x="74" y="30" width="12" height="60" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.5" />
+                      <rect x="74" y="30" width="12" height="60" fill="#18181b" stroke="#fb7185" strokeWidth="1.5" />
                       {/* Bottom Flange */}
-                      <rect x="35" y="90" width="90" height="15" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.5" />
+                      <rect x="35" y="90" width="90" height="15" fill="#18181b" stroke="#fb7185" strokeWidth="1.5" />
                       <text x="80" y="63" fill="#e2e8f0" fontSize="9" textAnchor="middle">{depth}×{width}</text>
                     </g>
                   )}
@@ -286,7 +285,7 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Plastic Modulus (Wpl,y):</span>
-                  <span className="font-bold text-indigo-700">{computed.plasticSectionModulusY} cm³</span>
+                  <span className="font-bold text-syspal-red">{computed.plasticSectionModulusY} cm³</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Elastic Modulus (Wel,y):</span>
@@ -340,7 +339,7 @@ export const CustomBeamBuilder: React.FC<CustomBeamBuilderProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="px-4 py-2 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-bold text-white bg-syspal-red hover:bg-syspal-red-hover rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5"
           >
             <Check className="w-4 h-4" />
             <span>Save & Select Beam</span>

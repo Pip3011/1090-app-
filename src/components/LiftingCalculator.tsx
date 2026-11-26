@@ -17,13 +17,16 @@ import {
   ArrowRight,
   ShieldCheck,
   Sparkles,
-  FileDown
+  FileDown,
+  FileText
 } from 'lucide-react';
 import { LiftingInputs, LiftingResults, SteelGrade, RiggingMethod, HitchType, ForkliftAttachment, ProjectMetadata, AttachedPhoto, LiftingBeamWrappedInputs } from '../types';
 import { SHACKLE_CATALOG, STEEL_GRADES, STANDARD_SECTIONS } from '../data/steelSections';
 import { validateLiftingInputs } from '../utils/validation';
 import { PhotoAttachmentCard } from './PhotoAttachmentCard';
 import { exportLiftingPdf } from '../utils/pdfExport';
+import { exportLiftingWordReport } from '../utils/wordReportExport';
+import { NumericInput } from './NumericInput';
 
 interface LiftingCalculatorProps {
   inputs: LiftingInputs;
@@ -46,10 +49,22 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 }) => {
   const [showFormulaSteps, setShowFormulaSteps] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingWord, setIsExportingWord] = useState(false);
   const [localPhoto, setLocalPhoto] = useState<AttachedPhoto | null>(null);
 
   const activePhoto = photo !== undefined ? photo : localPhoto;
   const setActivePhoto = onPhotoChange || setLocalPhoto;
+
+  const handleExportWord = async () => {
+    setIsExportingWord(true);
+    try {
+      await exportLiftingWordReport({ inputs, results, metadata });
+    } catch (err) {
+      console.error('Error generating lifting Word report:', err);
+    } finally {
+      setIsExportingWord(false);
+    }
+  };
 
   const handleExportPdf = async () => {
     setIsExportingPdf(true);
@@ -58,8 +73,8 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
         projectName: 'Commercial Distribution Frame',
         projectNumber: 'PRJ-2026-1090',
         clientName: 'Apex Logistics Infrastructure',
-        fabricatorName: 'EuroSteel Engineering Works Ltd',
-        responsibleWeldingCoordinator: 'John Davies (IWE / RWC)',
+        fabricatorName: 'SYSPAL Ltd',
+        responsibleWeldingCoordinator: 'Neil Biggs (IWE / RWC)',
         fpcCertificateNumber: '0086-CPR-654321',
         notifiedBodyNumber: '0086',
         consequenceClass: 'CC2',
@@ -68,11 +83,11 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
         executionClass: 'EXC2',
         executionStandard: 'EN 1090-2:2018',
         declarationDate: new Date().toISOString().split('T')[0],
-        componentMark: 'BM-101',
+        componentMark: 'SYS-PF-101',
         intendedUse: 'Load-bearing roof and floor framing steelwork',
-        signatoryName: 'John Davies',
+        signatoryName: 'Neil Biggs',
         signatoryRole: 'Responsible Welding Coordinator',
-        signatoryCompany: 'EuroSteel Engineering Works Ltd',
+        signatoryCompany: 'SYSPAL Ltd',
         signatureDate: new Date().toISOString().split('T')[0],
         isDocumentSigned: false,
       };
@@ -153,13 +168,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-700 uppercase tracking-wider">
+            <div className="flex items-center gap-2 text-xs font-semibold text-syspal-red uppercase tracking-wider">
               <span>Safe Lifting & Rigging Suite</span>
               <span aria-hidden="true">·</span>
               <span>EN 13155, EN 13414, EN 1492 & LOLER</span>
             </div>
             <h2 className="text-xl font-bold text-slate-900 mt-1 flex items-center gap-2">
-              <Anchor className="w-5 h-5 text-indigo-600" />
+              <Anchor className="w-5 h-5 text-syspal-red" />
               <span>Safe Lifting Load Analysis, Sling Rigging & Pad-Eye Engineering</span>
             </h2>
             <p className="text-xs text-slate-500 mt-1 max-w-3xl">
@@ -171,12 +186,23 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
+              onClick={handleExportWord}
+              disabled={isExportingWord}
+              className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-charcoal hover:bg-zinc-900 rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              title="Generate a Microsoft Word (.docx) technical calculation report explaining how lifting and weld checks pass"
+            >
+              <FileText className="w-3.5 h-3.5 text-rose-400" />
+              <span>{isExportingWord ? 'Building Word...' : 'Export Word (.docx)'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportPdf}
               disabled={isExportingPdf}
-              className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-red hover:bg-syspal-red-hover rounded-lg transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               title="Export complete Safe Lifting & Rigging Plan with specified sling count, leg tensions, rigging diagram, and attached photo to PDF"
             >
-              <FileDown className="w-3.5 h-3.5 text-indigo-300" />
+              <FileDown className="w-3.5 h-3.5 text-rose-100" />
               <span>{isExportingPdf ? 'Generating PDF...' : 'Export Lifting Plan PDF'}</span>
             </button>
 
@@ -224,16 +250,16 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               onClick={() => handleRiggingMethodChange('lifting_beam_wrapped')}
               className={`p-3.5 rounded-xl border text-left transition-all ${
                 inputs.riggingMethod === 'lifting_beam_wrapped'
-                  ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 shadow-xs'
+                  ? 'border-syspal-red bg-syspal-tint ring-2 ring-syspal-red/20 shadow-xs'
                   : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                  <Layers className="w-4 h-4 text-indigo-600" />
+                <span className="text-xs font-bold text-syspal-charcoal flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-syspal-red" />
                   <span>Lifting Beam & Wraps</span>
                 </span>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white shadow-xs">
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-syspal-red text-white shadow-xs">
                   Beam + Item Wrap
                 </span>
               </div>
@@ -248,16 +274,16 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               onClick={() => handleRiggingMethodChange('crane_slings_only')}
               className={`p-3.5 rounded-xl border text-left transition-all ${
                 inputs.riggingMethod === 'crane_slings_only'
-                  ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 shadow-xs'
+                  ? 'border-syspal-red bg-syspal-tint ring-2 ring-syspal-red/20 shadow-xs'
                   : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                  <Compass className="w-4 h-4 text-indigo-600" />
+                <span className="text-xs font-bold text-syspal-charcoal flex items-center gap-1.5">
+                  <Compass className="w-4 h-4 text-syspal-red" />
                   <span>Slings Only Around Item</span>
                 </span>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-syspal-tint border border-syspal-tint-border text-syspal-charcoal">
                   Direct Wrap
                 </span>
               </div>
@@ -272,13 +298,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               onClick={() => handleRiggingMethodChange('forklift_slung')}
               className={`p-3.5 rounded-xl border text-left transition-all ${
                 inputs.riggingMethod === 'forklift_slung'
-                  ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 shadow-xs'
+                  ? 'border-syspal-red bg-syspal-tint ring-2 ring-syspal-red/20 shadow-xs'
                   : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                  <Truck className="w-4 h-4 text-indigo-600" />
+                <span className="text-xs font-bold text-syspal-charcoal flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-syspal-red" />
                   <span>Forklift Handling</span>
                 </span>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
@@ -296,13 +322,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               onClick={() => handleRiggingMethodChange('crane_padeyes')}
               className={`p-3.5 rounded-xl border text-left transition-all ${
                 inputs.riggingMethod === 'crane_padeyes'
-                  ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 shadow-xs'
+                  ? 'border-syspal-red bg-syspal-tint ring-2 ring-syspal-red/20 shadow-xs'
                   : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                  <Anchor className="w-4 h-4 text-indigo-600" />
+                <span className="text-xs font-bold text-syspal-charcoal flex items-center gap-1.5">
+                  <Anchor className="w-4 h-4 text-syspal-red" />
                   <span>Welded Pad-Eyes</span>
                 </span>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800">
@@ -348,7 +374,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
           {/* Section 1: Tare Weight & Dynamic Factors */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-5">
             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-              <Scale className="w-4 h-4 text-indigo-600" />
+              <Scale className="w-4 h-4 text-syspal-red" />
               <span>Tare Weight & Dynamic Factors</span>
             </h3>
 
@@ -356,12 +382,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-700">Tare Weight (kg)</label>
-                <input
-                  type="number"
-                  step="50"
-                  min="10"
+                <NumericInput
+                  step={50}
+                  min={10}
+                  fallback={10}
                   value={inputs.tareWeightKg}
-                  onChange={(e) => updateNumericInput('tareWeightKg', Math.max(10, parseFloat(e.target.value) || 0))}
+                  onChangeValue={(v) => updateNumericInput('tareWeightKg', v)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                 />
                 <span className="text-[10px] text-slate-400">Component mass</span>
@@ -369,12 +395,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-700">Gear Allowance (kg)</label>
-                <input
-                  type="number"
-                  step="10"
-                  min="0"
+                <NumericInput
+                  step={10}
+                  min={0}
+                  fallback={0}
                   value={inputs.riggingAccessoryWeightKg}
-                  onChange={(e) => updateNumericInput('riggingAccessoryWeightKg', Math.max(0, parseFloat(e.target.value) || 0))}
+                  onChangeValue={(v) => updateNumericInput('riggingAccessoryWeightKg', v)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                 />
                 <span className="text-[10px] text-slate-400">Slings & hardware</span>
@@ -387,13 +413,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 <label className="text-[11px] font-semibold text-slate-700" title="Dynamic Amplification Factor">
                   DAF Factor
                 </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.0"
-                  max="2.5"
+                <NumericInput
+                  step={0.05}
+                  min={1.0}
+                  max={2.5}
+                  fallback={1.15}
                   value={inputs.dynamicAmplificationFactor}
-                  onChange={(e) => updateNumericInput('dynamicAmplificationFactor', parseFloat(e.target.value))}
+                  onChangeValue={(v) => updateNumericInput('dynamicAmplificationFactor', v)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono font-medium text-slate-900"
                 />
                 <span className="text-[10px] text-slate-400">1.15–1.50</span>
@@ -403,13 +429,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 <label className="text-[11px] font-semibold text-slate-700" title="Center of Gravity Shift Factor">
                   k_CoG Factor
                 </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.0"
-                  max="1.5"
+                <NumericInput
+                  step={0.05}
+                  min={1.0}
+                  max={1.5}
+                  fallback={1.1}
                   value={inputs.centerOfGravityFactor}
-                  onChange={(e) => updateNumericInput('centerOfGravityFactor', parseFloat(e.target.value))}
+                  onChangeValue={(v) => updateNumericInput('centerOfGravityFactor', v)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono font-medium text-slate-900"
                 />
                 <span className="text-[10px] text-slate-400">1.10–1.25</span>
@@ -419,13 +445,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 <label className="text-[11px] font-semibold text-slate-700" title="EN 13155 Lift Consequence Factor">
                   γ_lift Factor
                 </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.0"
-                  max="2.0"
+                <NumericInput
+                  step={0.05}
+                  min={1.0}
+                  max={2.0}
+                  fallback={1.3}
                   value={inputs.consequenceFactor}
-                  onChange={(e) => updateNumericInput('consequenceFactor', parseFloat(e.target.value))}
+                  onChangeValue={(v) => updateNumericInput('consequenceFactor', v)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono font-medium text-slate-900"
                 />
                 <span className="text-[10px] text-slate-400">1.30 standard</span>
@@ -435,13 +461,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
           {/* Section 2: METHOD = "lifting_beam_wrapped" (USER REQUESTED FEATURE: beam with sling wrapped round beam & item, any angle, custom space across beam) */}
           {inputs.riggingMethod === 'lifting_beam_wrapped' && (
-            <div className="bg-white border-2 border-indigo-300 rounded-xl p-5 shadow-xs space-y-5">
-              <div className="flex items-center justify-between border-b border-indigo-100 pb-3">
-                <h3 className="text-sm font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-indigo-600" />
+            <div className="bg-white border-2 border-syspal-tint-border rounded-xl p-5 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-syspal-tint-border pb-3">
+                <h3 className="text-sm font-bold text-syspal-charcoal uppercase tracking-wider flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-syspal-red" />
                   <span>Lifting Beam & Wrapped Slings Setup</span>
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-600 text-white shadow-xs">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-syspal-red text-white shadow-xs">
                   BEAM + ITEM WRAP
                 </span>
               </div>
@@ -452,7 +478,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                     <span>1. Lifting Beam Profile & Span</span>
                   </span>
-                  <span className="text-[10px] font-mono text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full font-bold">
+                  <span className="text-[10px] font-mono text-syspal-red bg-syspal-tint border border-syspal-tint-border px-2 py-0.5 rounded-full font-bold">
                     EN 13155 / EC3
                   </span>
                 </div>
@@ -486,14 +512,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   {/* Beam Span */}
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-700">Beam Total Span L (m)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="1.0"
-                      max="20.0"
+                    <NumericInput
+                      step={0.5}
+                      min={1.0}
+                      max={20.0}
+                      fallback={1.0}
                       value={inputs.liftingBeamConfig?.beamSpanMeters ?? 4.0}
-                      onChange={(e) => {
-                        const span = Math.max(1.0, parseFloat(e.target.value) || 1.0);
+                      onChangeValue={(span) => {
                         updateLiftingBeamConfig('beamSpanMeters', span);
                         const sec = STANDARD_SECTIONS.find(s => s.id === (inputs.liftingBeamConfig?.beamSectionId ?? 'ub-305-165-40')) || STANDARD_SECTIONS[3];
                         updateLiftingBeamConfig('beamSelfWeightKg', Math.round(sec.massPerMeter * span));
@@ -548,13 +573,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               </div>
 
               {/* 2. SLING WRAPPING & SPACE ACROSS LIFTING BEAM (USER REQUESTED FEATURE) */}
-              <div className="space-y-3 bg-indigo-50/60 p-3.5 rounded-xl border border-indigo-200">
+              <div className="space-y-3 bg-syspal-tint p-3.5 rounded-xl border border-syspal-tint-border">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-1.5">
-                    <Compass className="w-4 h-4 text-indigo-600" />
+                  <span className="text-xs font-bold text-syspal-charcoal uppercase tracking-wider flex items-center gap-1.5">
+                    <Compass className="w-4 h-4 text-syspal-red" />
                     <span>2. Sling Wrap Spacing & Angle Configuration</span>
                   </span>
-                  <span className="text-[10px] font-mono text-indigo-800 bg-white border border-indigo-200 px-2 py-0.5 rounded font-bold">
+                  <span className="text-[10px] font-mono text-syspal-charcoal bg-white border border-syspal-tint-border px-2 py-0.5 rounded font-bold">
                     Custom Spacing & Angle
                   </span>
                 </div>
@@ -562,25 +587,21 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 {/* SPACE ACROSS LIFTING BEAM (USER REQUESTED) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-indigo-950">
+                    <label className="text-xs font-bold text-syspal-charcoal">
                       Space Across Lifting Beam (S_beam in meters)
                     </label>
-                    <span className="text-xs font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200">
+                    <span className="text-xs font-mono font-bold text-syspal-red bg-white px-2 py-0.5 rounded border border-syspal-tint-border">
                       {inputs.liftingBeamConfig?.slingSpacingAcrossBeamMeters ?? 2.5} m apart
                     </span>
                   </div>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0.5"
+                  <NumericInput
+                    step={0.1}
+                    min={0.2}
                     max={inputs.liftingBeamConfig?.beamSpanMeters ?? 4.0}
+                    fallback={0.2}
                     value={inputs.liftingBeamConfig?.slingSpacingAcrossBeamMeters ?? 2.5}
-                    onChange={(e) => {
-                      const maxS = inputs.liftingBeamConfig?.beamSpanMeters ?? 4.0;
-                      const val = Math.min(maxS, Math.max(0.2, parseFloat(e.target.value) || 0.2));
-                      updateLiftingBeamConfig('slingSpacingAcrossBeamMeters', val);
-                    }}
-                    className="w-full bg-white border-2 border-indigo-300 focus:border-indigo-600 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
+                    onChangeValue={(val) => updateLiftingBeamConfig('slingSpacingAcrossBeamMeters', val)}
+                    className="w-full bg-white border-2 border-syspal-tint-border focus:border-syspal-red rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
                   <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
                     <span>Overhang: {(((inputs.liftingBeamConfig?.beamSpanMeters ?? 4.0) - (inputs.liftingBeamConfig?.slingSpacingAcrossBeamMeters ?? 2.5)) / 2).toFixed(2)} m each side</span>
@@ -600,7 +621,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                           onClick={() => updateLiftingBeamConfig('slingSpacingAcrossBeamMeters', sVal)}
                           className={`py-1 text-[10px] font-mono rounded border transition-all ${
                             isSel
-                              ? 'bg-indigo-600 text-white font-bold border-indigo-700 shadow-2xs'
+                              ? 'bg-syspal-red text-white font-bold border-syspal-red shadow-2xs'
                               : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                           }`}
                         >
@@ -612,46 +633,44 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 </div>
 
                 {/* NUMBER OF SLINGS TO WRAP */}
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-indigo-100">
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-syspal-tint-border">
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-indigo-950">Number of Slings</label>
-                    <input
-                      type="number"
-                      step="1"
-                      min="1"
-                      max="8"
+                    <label className="text-xs font-semibold text-syspal-charcoal">Number of Slings</label>
+                    <NumericInput
+                      integer
+                      step={1}
+                      min={1}
+                      max={8}
+                      fallback={1}
                       value={inputs.numberOfSlings ?? 2}
-                      onChange={(e) => {
-                        const count = Math.max(1, parseInt(e.target.value, 10) || 1);
-                        setInputs(prev => ({ ...prev, numberOfSlings: count }));
-                      }}
-                      className="w-full bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
+                      onChangeValue={(count) => setInputs(prev => ({ ...prev, numberOfSlings: count }))}
+                      className="w-full bg-white border border-syspal-tint-border rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                     />
                     <span className="text-[10px] text-slate-500">Slings wrapped around beam</span>
                   </div>
 
                   {/* Drop Height from Beam to Item */}
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-indigo-950">Drop Height to Item (m)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0.5"
-                      max="15.0"
+                    <label className="text-xs font-semibold text-syspal-charcoal">Drop Height to Item (m)</label>
+                    <NumericInput
+                      step={0.1}
+                      min={0.3}
+                      max={15.0}
+                      fallback={0.3}
                       value={inputs.liftingBeamConfig?.slingDropHeightMeters ?? 1.8}
-                      onChange={(e) => updateLiftingBeamConfig('slingDropHeightMeters', Math.max(0.3, parseFloat(e.target.value) || 0.3))}
-                      className="w-full bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
+                      onChangeValue={(v) => updateLiftingBeamConfig('slingDropHeightMeters', v)}
+                      className="w-full bg-white border border-syspal-tint-border rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                     />
                     <span className="text-[10px] text-slate-500">Vertical distance to item</span>
                   </div>
                 </div>
 
                 {/* SLING ANGLE TO VERTICAL (USER REQUESTED: ABLE TO BE PUT AT ANY ANGLE) */}
-                <div className="space-y-2 pt-2 border-t border-indigo-100">
-                  <div className="flex items-center justify-between text-xs font-bold text-indigo-950">
+                <div className="space-y-2 pt-2 border-t border-syspal-tint-border">
+                  <div className="flex items-center justify-between text-xs font-bold text-syspal-charcoal">
                     <label className="flex items-center gap-1.5">
                       <span>Sling Angle to Vertical (θ)</span>
-                      <span className="text-[10px] font-normal text-indigo-700">(Set to Any Angle)</span>
+                      <span className="text-[10px] font-normal text-syspal-red">(Set to Any Angle)</span>
                     </label>
                     <span className={`font-mono text-xs px-2 py-0.5 rounded font-bold border ${
                       (inputs.liftingBeamConfig?.slingAngleToVerticalDeg ?? 25) <= 45
@@ -676,7 +695,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                       updateLiftingBeamConfig('slingAngleToVerticalDeg', angle);
                       updateLiftingBeamConfig('autoCalculateAngleFromGeometry', false);
                     }}
-                    className="w-full accent-indigo-600"
+                    className="w-full accent-syspal-red"
                   />
                   <div className="flex justify-between text-[10px] font-mono text-slate-400">
                     <span>0° (Vertical)</span>
@@ -704,7 +723,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                         }}
                         className={`py-1 text-[10px] font-mono rounded border transition-all text-center ${
                           (inputs.liftingBeamConfig?.slingAngleToVerticalDeg ?? 25) === p.angle
-                            ? 'bg-indigo-600 text-white font-bold border-indigo-700 shadow-2xs'
+                            ? 'bg-syspal-red text-white font-bold border-syspal-red shadow-2xs'
                             : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                         }`}
                       >
@@ -720,19 +739,19 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                       type="checkbox"
                       checked={inputs.liftingBeamConfig?.autoCalculateAngleFromGeometry ?? false}
                       onChange={(e) => updateLiftingBeamConfig('autoCalculateAngleFromGeometry', e.target.checked)}
-                      className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                      className="rounded text-syspal-red focus:ring-syspal-red w-4 h-4"
                     />
                   </div>
                 </div>
 
                 {/* Wrap Hitch Type around Beam & Item */}
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-indigo-100">
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-syspal-tint-border">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-indigo-950">Wrap Hitch on Beam</label>
+                    <label className="text-[11px] font-semibold text-syspal-charcoal">Wrap Hitch on Beam</label>
                     <select
                       value={inputs.liftingBeamConfig?.hitchOnBeam ?? 'choked_wrap'}
                       onChange={(e) => updateLiftingBeamConfig('hitchOnBeam', e.target.value)}
-                      className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-900"
+                      className="w-full bg-white border border-syspal-tint-border rounded-lg px-2 py-1.5 text-xs font-medium text-slate-900"
                     >
                       <option value="choked_wrap">Choked Wrap (Factor 0.80)</option>
                       <option value="double_wrap_choker">Double-Wrap Choke (Anti-Slip 0.80)</option>
@@ -741,11 +760,11 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-indigo-950">Wrap Hitch on Item</label>
+                    <label className="text-[11px] font-semibold text-syspal-charcoal">Wrap Hitch on Item</label>
                     <select
                       value={inputs.liftingBeamConfig?.hitchOnItem ?? 'choked_wrap'}
                       onChange={(e) => updateLiftingBeamConfig('hitchOnItem', e.target.value)}
-                      className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-900"
+                      className="w-full bg-white border border-syspal-tint-border rounded-lg px-2 py-1.5 text-xs font-medium text-slate-900"
                     >
                       <option value="choked_wrap">Choked Wrap (Factor 0.80)</option>
                       <option value="double_wrap_choker">Double-Wrap Choke (Anti-Slip 0.80)</option>
@@ -755,26 +774,26 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 </div>
 
                 {/* Sling Rated WLL & Edge Protection */}
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-indigo-100">
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-syspal-tint-border">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-indigo-950">Sling WLL Capacity (t)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0.5"
-                      max="50"
+                    <label className="text-[11px] font-semibold text-syspal-charcoal">Sling WLL Capacity (t)</label>
+                    <NumericInput
+                      step={0.5}
+                      min={0.1}
+                      max={50}
+                      fallback={0.5}
                       value={inputs.userSlingWllTonnes}
-                      onChange={(e) => updateNumericInput('userSlingWllTonnes', Math.max(0.1, parseFloat(e.target.value) || 0))}
-                      className="w-full bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
+                      onChangeValue={(v) => updateNumericInput('userSlingWllTonnes', v)}
+                      className="w-full bg-white border border-syspal-tint-border rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-indigo-950">Beam Edge Protection</label>
+                    <label className="text-[11px] font-semibold text-syspal-charcoal">Beam Edge Protection</label>
                     <select
                       value={inputs.liftingBeamConfig?.edgeProtectionBeam ?? 'softeners_fitted'}
                       onChange={(e) => updateLiftingBeamConfig('edgeProtectionBeam', e.target.value)}
-                      className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-900"
+                      className="w-full bg-white border border-syspal-tint-border rounded-lg px-2 py-1.5 text-xs font-medium text-slate-900"
                     >
                       <option value="softeners_fitted">Edge Softeners Fitted (Safe)</option>
                       <option value="bare_steel_edges">Bare Steel Edges (Sharp)</option>
@@ -806,13 +825,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-700">Item Outer Diameter / Width</label>
-                    <input
-                      type="number"
-                      step="50"
-                      min="100"
-                      max="4000"
+                    <NumericInput
+                      step={50}
+                      min={100}
+                      max={4000}
+                      fallback={100}
                       value={inputs.liftingBeamConfig?.itemDiameterOrWidthMm ?? 500}
-                      onChange={(e) => updateLiftingBeamConfig('itemDiameterOrWidthMm', parseFloat(e.target.value) || 100)}
+                      onChangeValue={(v) => updateLiftingBeamConfig('itemDiameterOrWidthMm', v)}
                       className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                     />
                     <span className="text-[10px] text-slate-400">mm (used for D/d bend ratio)</span>
@@ -822,13 +841,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-700">Wrap Spacing on Item (m)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0.2"
-                      max="20.0"
+                    <NumericInput
+                      step={0.1}
+                      min={0.2}
+                      max={20.0}
+                      fallback={0.2}
                       value={inputs.liftingBeamConfig?.slingSpacingOnItemMeters ?? 2.0}
-                      onChange={(e) => updateLiftingBeamConfig('slingSpacingOnItemMeters', parseFloat(e.target.value) || 0.2)}
+                      onChangeValue={(v) => updateLiftingBeamConfig('slingSpacingOnItemMeters', v)}
                       className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                     />
                     <span className="text-[10px] text-slate-400">Distance between item wraps</span>
@@ -836,12 +855,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-700">Item Tare Weight (kg)</label>
-                    <input
-                      type="number"
-                      step="100"
-                      min="50"
+                    <NumericInput
+                      step={100}
+                      min={50}
+                      fallback={50}
                       value={inputs.tareWeightKg}
-                      onChange={(e) => updateNumericInput('tareWeightKg', parseFloat(e.target.value) || 50)}
+                      onChangeValue={(v) => updateNumericInput('tareWeightKg', v)}
                       className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                     />
                     <span className="text-[10px] text-slate-400">Weight of item to lift</span>
@@ -853,45 +872,45 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
           {/* Section 2A: METHOD = "crane_slings_only" (USER REQUESTED FEATURE) */}
           {inputs.riggingMethod === 'crane_slings_only' && (
-            <div className="bg-white border-2 border-indigo-200 rounded-xl p-5 shadow-xs space-y-5">
-              <div className="flex items-center justify-between border-b border-indigo-100 pb-3">
-                <h3 className="text-sm font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-2">
-                  <Compass className="w-4 h-4 text-indigo-600" />
+            <div className="bg-white border-2 border-syspal-tint-border rounded-xl p-5 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-syspal-tint-border pb-3">
+                <h3 className="text-sm font-bold text-syspal-charcoal uppercase tracking-wider flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-syspal-red" />
                   <span>Sling Quantity, Capacity & Length Setup</span>
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-syspal-tint border border-syspal-tint-border text-syspal-charcoal">
                   SLINGS ONLY
                 </span>
               </div>
 
               {/* NUMBER OF SLINGS TO USE (USER REQUESTED BOX) */}
-              <div className="space-y-2 bg-indigo-50/50 p-3.5 rounded-xl border border-indigo-100">
+              <div className="space-y-2 bg-syspal-tint p-3.5 rounded-xl border border-syspal-tint-border">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                  <label className="text-xs font-bold text-syspal-charcoal flex items-center gap-1.5">
                     <span>Number of Slings to Use</span>
                     <span className="text-[10px] font-normal text-slate-500">(Specify Quantity)</span>
                   </label>
-                  <span className="text-xs font-mono font-bold text-indigo-700 bg-white px-2.5 py-0.5 rounded-full border border-indigo-200 shadow-2xs">
+                  <span className="text-xs font-mono font-bold text-syspal-red bg-white px-2.5 py-0.5 rounded-full border border-syspal-tint-border shadow-2xs">
                     {inputs.numberOfSlings || 2} {(inputs.numberOfSlings || 2) === 1 ? 'Sling' : 'Slings'} Configured
                   </span>
                 </div>
 
                 <div className="relative">
-                  <input
-                    type="number"
-                    step="1"
-                    min="1"
-                    max="16"
+                  <NumericInput
+                    integer
+                    step={1}
+                    min={1}
+                    max={16}
+                    fallback={1}
                     value={inputs.numberOfSlings || 2}
-                    onChange={(e) => {
-                      const count = Math.max(1, parseInt(e.target.value, 10) || 1);
+                    onChangeValue={(count) => {
                       setInputs(prev => ({
                         ...prev,
                         numberOfSlings: count,
                         slingConfiguration: count === 1 ? '1-leg' : count === 3 ? '3-leg' : count === 4 ? '4-leg' : '2-leg'
                       }));
                     }}
-                    className="w-full bg-white border-2 border-indigo-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 shadow-xs"
+                    className="w-full bg-white border-2 border-syspal-tint-border focus:border-syspal-red focus:ring-2 focus:ring-rose-100 rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900 shadow-xs"
                     placeholder="Enter number of slings..."
                   />
                   <span className="absolute right-3 top-2.5 text-xs font-mono font-semibold text-slate-400">
@@ -925,7 +944,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                           }}
                           className={`py-1.5 px-2 text-[10px] font-mono rounded-lg border transition-all text-center ${
                             isSelected
-                              ? 'bg-indigo-600 text-white border-indigo-700 font-bold shadow-xs ring-2 ring-indigo-300'
+                              ? 'bg-syspal-red text-white border-syspal-red font-bold shadow-xs ring-2 ring-rose-200'
                               : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200 font-medium'
                           }`}
                         >
@@ -937,10 +956,10 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 </div>
 
                 {/* Effective Load-Bearing Legs Explanation */}
-                <div className="p-2 bg-white rounded-lg border border-indigo-100 text-[11px] text-slate-700 space-y-0.5">
+                <div className="p-2 bg-white rounded-lg border border-syspal-tint-border text-[11px] text-slate-700 space-y-0.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-indigo-900">Effective Legs (EN 13414 / LOLER):</span>
-                    <strong className="font-mono text-indigo-700 text-xs">{results.effectiveLegs} legs</strong>
+                    <span className="font-semibold text-syspal-charcoal">Effective Legs (EN 13414 / LOLER):</span>
+                    <strong className="font-mono text-syspal-red text-xs">{results.effectiveLegs} legs</strong>
                   </div>
                   <p className="text-[10px] text-slate-500">
                     {(inputs.numberOfSlings || 2) === 1 && 'Single sling carries 100% of the dynamic hook load directly without angular split.'}
@@ -958,17 +977,17 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <label className="text-xs font-semibold text-slate-800">
                     Sling Rated Load Capacity (WLL in Tonnes)
                   </label>
-                  <span className="text-xs font-mono font-bold text-indigo-700">
+                  <span className="text-xs font-mono font-bold text-syspal-red">
                     {inputs.userSlingWllTonnes}t WLL
                   </span>
                 </div>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="50"
+                <NumericInput
+                  step={0.5}
+                  min={0.1}
+                  max={50}
+                  fallback={0.5}
                   value={inputs.userSlingWllTonnes}
-                  onChange={(e) => updateNumericInput('userSlingWllTonnes', Math.max(0.1, parseFloat(e.target.value) || 0))}
+                  onChangeValue={(v) => updateNumericInput('userSlingWllTonnes', v)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                 />
 
@@ -985,7 +1004,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                         onClick={() => updateNumericInput('userSlingWllTonnes', preset.wll)}
                         className={`text-[10px] font-mono font-semibold py-1 px-1.5 rounded transition-all ${
                           inputs.userSlingWllTonnes === preset.wll
-                            ? `${preset.color} ring-2 ring-indigo-500 shadow-xs font-bold`
+                            ? `${preset.color} ring-2 ring-syspal-red shadow-xs font-bold`
                             : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                         }`}
                       >
@@ -1002,13 +1021,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <label className="text-xs font-semibold text-slate-800">
                     Sling Leg Length (m)
                   </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    max="30"
+                  <NumericInput
+                    step={0.5}
+                    min={0.5}
+                    max={30}
+                    fallback={0.5}
                     value={inputs.slingLengthMeters}
-                    onChange={(e) => updateNumericInput('slingLengthMeters', Math.max(0.5, parseFloat(e.target.value) || 0))}
+                    onChangeValue={(v) => updateNumericInput('slingLengthMeters', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">Total length of each leg</span>
@@ -1018,13 +1037,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <label className="text-xs font-semibold text-slate-800">
                     Pickup Wrap Spacing (m)
                   </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    max="30"
+                  <NumericInput
+                    step={0.5}
+                    min={0.5}
+                    max={30}
+                    fallback={0.5}
                     value={inputs.pickupPointsSpacingMeters}
-                    onChange={(e) => updateNumericInput('pickupPointsSpacingMeters', Math.max(0.5, parseFloat(e.target.value) || 0))}
+                    onChangeValue={(v) => updateNumericInput('pickupPointsSpacingMeters', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">Distance between beam wraps</span>
@@ -1080,7 +1099,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   type="checkbox"
                   checked={inputs.useLengthToDeriveAngle}
                   onChange={(e) => setInputs(prev => ({ ...prev, useLengthToDeriveAngle: e.target.checked }))}
-                  className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                  className="rounded text-syspal-red focus:ring-syspal-red w-4 h-4"
                 />
               </div>
             </div>
@@ -1103,13 +1122,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-800">FLT Rated Capacity (t)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="1.0"
-                    max="45"
+                  <NumericInput
+                    step={0.5}
+                    min={1.0}
+                    max={45}
+                    fallback={1.0}
                     value={inputs.forkliftRatedCapacityTonnes}
-                    onChange={(e) => updateNumericInput('forkliftRatedCapacityTonnes', parseFloat(e.target.value) || 0)}
+                    onChangeValue={(v) => updateNumericInput('forkliftRatedCapacityTonnes', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">Nameplate capacity</span>
@@ -1117,13 +1136,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-800">Std Load Center (mm)</label>
-                  <input
-                    type="number"
-                    step="50"
-                    min="400"
-                    max="1200"
+                  <NumericInput
+                    step={50}
+                    min={400}
+                    max={1200}
+                    fallback={500}
                     value={inputs.forkliftStandardLoadCenterMm}
-                    onChange={(e) => updateNumericInput('forkliftStandardLoadCenterMm', parseFloat(e.target.value) || 0)}
+                    onChangeValue={(v) => updateNumericInput('forkliftStandardLoadCenterMm', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">Usually 500mm or 600mm</span>
@@ -1184,12 +1203,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               {/* Sling Capacity when using FLT */}
               <div className="space-y-1 pt-2 border-t border-slate-100">
                 <label className="text-xs font-semibold text-slate-800">Rigging Sling WLL (Tonnes)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
+                <NumericInput
+                  step={0.5}
+                  min={0.5}
+                  fallback={0.5}
                   value={inputs.userSlingWllTonnes}
-                  onChange={(e) => updateNumericInput('userSlingWllTonnes', parseFloat(e.target.value) || 0)}
+                  onChangeValue={(v) => updateNumericInput('userSlingWllTonnes', v)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                 />
               </div>
@@ -1201,10 +1220,10 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                  <Anchor className="w-4 h-4 text-indigo-600" />
+                  <Anchor className="w-4 h-4 text-syspal-red" />
                   <span>Pad-Eye & Weld Specification (EN 1993-1-8)</span>
                 </h4>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-syspal-tint border border-syspal-tint-border text-syspal-red font-semibold">
                   EC3 Fillet Weld Check
                 </span>
               </div>
@@ -1243,12 +1262,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-slate-600">Plate Thickness t (mm)</label>
-                  <input
-                    type="number"
-                    step="1"
-                    min="6"
+                  <NumericInput
+                    step={1}
+                    min={6}
+                    fallback={6}
                     value={inputs.lugThicknessMm}
-                    onChange={(e) => updateNumericInput('lugThicknessMm', parseFloat(e.target.value))}
+                    onChangeValue={(v) => updateNumericInput('lugThicknessMm', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">Min 6mm</span>
@@ -1256,12 +1275,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-slate-600">Hole Diameter dh (mm)</label>
-                  <input
-                    type="number"
-                    step="1"
-                    min="10"
+                  <NumericInput
+                    step={1}
+                    min={10}
+                    fallback={10}
                     value={inputs.lugHoleDiameterMm}
-                    onChange={(e) => updateNumericInput('lugHoleDiameterMm', parseFloat(e.target.value))}
+                    onChangeValue={(v) => updateNumericInput('lugHoleDiameterMm', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">Clearance for pin</span>
@@ -1269,12 +1288,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-slate-600">Outer Radius R (mm)</label>
-                  <input
-                    type="number"
-                    step="1"
-                    min="15"
+                  <NumericInput
+                    step={1}
+                    min={15}
+                    fallback={15}
                     value={inputs.lugHoleRadiusMm}
-                    onChange={(e) => updateNumericInput('lugHoleRadiusMm', parseFloat(e.target.value))}
+                    onChangeValue={(v) => updateNumericInput('lugHoleRadiusMm', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">R &ge; 1.25 dh</span>
@@ -1282,12 +1301,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-slate-600">Pin Height from Base hlug (mm)</label>
-                  <input
-                    type="number"
-                    step="5"
-                    min="20"
+                  <NumericInput
+                    step={5}
+                    min={20}
+                    fallback={20}
                     value={inputs.lugHeightFromBaseMm}
-                    onChange={(e) => updateNumericInput('lugHeightFromBaseMm', parseFloat(e.target.value))}
+                    onChangeValue={(v) => updateNumericInput('lugHeightFromBaseMm', v)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                   />
                   <span className="text-[10px] text-slate-400">Bending lever arm</span>
@@ -1300,7 +1319,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                     Double Continuous Fillet Weld Sizing
                   </span>
-                  <span className="text-[10px] text-indigo-600 font-mono">
+                  <span className="text-[10px] text-syspal-red font-mono">
                     2x Fillet Welds (Both Sides)
                   </span>
                 </div>
@@ -1308,12 +1327,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-slate-600">Weld Length Lw (mm)</label>
-                    <input
-                      type="number"
-                      step="5"
-                      min="20"
+                    <NumericInput
+                      step={5}
+                      min={20}
+                      fallback={20}
                       value={inputs.lugWeldLengthMm}
-                      onChange={(e) => updateNumericInput('lugWeldLengthMm', parseFloat(e.target.value))}
+                      onChangeValue={(v) => updateNumericInput('lugWeldLengthMm', v)}
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                     />
                     <span className="text-[10px] text-slate-400">Full base weld contact</span>
@@ -1321,12 +1340,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-slate-600">Fillet Throat Size a (mm)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="3"
+                    <NumericInput
+                      step={0.5}
+                      min={3}
+                      fallback={3}
                       value={inputs.lugWeldThroatMm}
-                      onChange={(e) => updateNumericInput('lugWeldThroatMm', parseFloat(e.target.value))}
+                      onChangeValue={(v) => updateNumericInput('lugWeldThroatMm', v)}
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium text-slate-900"
                     />
                     <span className="text-[10px] text-slate-400">Min 3.0mm (EC3)</span>
@@ -1378,7 +1397,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                         lugHeightFromBaseMm: 75
                       }));
                     }}
-                    className="px-2 py-0.5 text-[10px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded font-medium transition-colors"
+                    className="px-2 py-0.5 text-[10px] bg-syspal-tint hover:bg-rose-100 text-syspal-red border border-syspal-tint-border rounded font-medium transition-colors"
                   >
                     Standard (a=8, L=120)
                   </button>
@@ -1438,7 +1457,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                     Tension Per Leg
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-mono border border-indigo-100">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-syspal-tint text-syspal-red font-mono border border-syspal-tint-border">
                     {inputs.numberOfSlings || 2} Slings ({results.effectiveLegs} Eff)
                   </span>
                 </div>
@@ -1448,7 +1467,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 <div className="text-xs text-slate-500 mt-0.5 font-mono">
                   {results.slingTensionPerLegKn} kN per sling leg
                 </div>
-                <div className="mt-3 p-2 bg-indigo-50/70 rounded text-[11px] text-indigo-950 font-mono flex items-center justify-between">
+                <div className="mt-3 p-2 bg-syspal-tint rounded text-[11px] text-syspal-charcoal font-mono flex items-center justify-between">
                   <span>Sling Angle θ: </span>
                   <strong>{results.calculatedSlingAngleDeg}°</strong>
                 </div>
@@ -1469,7 +1488,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 font-mono flex items-center justify-between">
                   <span>Rated: {inputs.userSlingWllTonnes}t</span>
-                  <span className="text-[10px] font-bold text-indigo-600">
+                  <span className="text-[10px] font-bold text-syspal-red">
                     Total: {((inputs.numberOfSlings || 2) * results.effectiveSlingCapacityTonnes).toFixed(1)}t WLL
                   </span>
                 </div>
@@ -1605,7 +1624,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 </div>
                 <div className="mt-3 p-2 bg-slate-50 rounded text-[11px] text-slate-700">
                   <span>Min Recommended Sling:</span>{' '}
-                  <strong className="font-mono text-indigo-700">WLL {results.recommendedMinimumSlingWllTonnes}t</strong>
+                  <strong className="font-mono text-syspal-red">WLL {results.recommendedMinimumSlingWllTonnes}t</strong>
                 </div>
               </div>
 
@@ -1668,7 +1687,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 font-mono flex items-center justify-between">
                   <span>Allowable: {results.allowableWeldStressMpa} MPa</span>
-                  <span className="text-[10px] text-indigo-600 font-semibold">βw={results.detailedWeldCheck?.correlationFactorBetaW ?? 0.9}</span>
+                  <span className="text-[10px] text-syspal-red font-semibold">βw={results.detailedWeldCheck?.correlationFactorBetaW ?? 0.9}</span>
                 </div>
                 <div className="mt-3">
                   <div className="flex justify-between text-[11px] font-mono text-slate-600 mb-1">
@@ -1699,13 +1718,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-700 font-bold">
+                  <div className="w-8 h-8 rounded-lg bg-syspal-tint flex items-center justify-center text-syspal-red font-bold">
                     <Layers className="w-4 h-4" />
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
                       <span>Weld Stress Check: Shear / Tension Interaction</span>
-                      <span className="text-[10px] text-indigo-600 font-normal font-sans">(EN 1993-1-8 Cl. 4.5.3)</span>
+                      <span className="text-[10px] text-syspal-red font-normal font-sans">(EN 1993-1-8 Cl. 4.5.3)</span>
                     </h4>
                     <p className="text-[11px] text-slate-500">
                       Double continuous fillet weld: a = {inputs.lugWeldThroatMm}mm, Lw = {inputs.lugWeldLengthMm}mm, Steel Grade {inputs.padEyeSteelGrade}
@@ -1948,18 +1967,18 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                         5% Lateral Shear τ_trans: <strong>{results.detailedWeldCheck?.transverseShearStressMpa} MPa</strong> ({results.detailedWeldCheck?.lateralSideLoadKn} kN)
                       </div>
                       <div>
-                        Total Peak Tension σ_ten: <strong className="text-indigo-900">{results.detailedWeldCheck?.totalTensionStressMpa} MPa</strong>
+                        Total Peak Tension σ_ten: <strong className="text-syspal-charcoal">{results.detailedWeldCheck?.totalTensionStressMpa} MPa</strong>
                       </div>
                       <div>
-                        Resultant Shear τ_res: <strong className="text-indigo-900">{results.detailedWeldCheck?.resultantShearStressMpa} MPa</strong>
+                        Resultant Shear τ_res: <strong className="text-syspal-charcoal">{results.detailedWeldCheck?.resultantShearStressMpa} MPa</strong>
                       </div>
                     </div>
                   </div>
 
                   {/* Optimization / Guidance Note */}
-                  <div className="flex items-center justify-between p-2.5 bg-indigo-50/70 rounded-lg border border-indigo-100 text-[11px] text-indigo-950">
+                  <div className="flex items-center justify-between p-2.5 bg-syspal-tint rounded-lg border border-syspal-tint-border text-[11px] text-syspal-charcoal">
                     <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <Sparkles className="w-4 h-4 text-syspal-red shrink-0" />
                       <span>
                         Recommended minimum throat for 100% capacity: <strong>a &ge; {results.detailedWeldCheck?.recommendedMinimumThroatMm} mm</strong>
                       </span>
@@ -1971,7 +1990,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                           const rec = results.detailedWeldCheck?.recommendedMinimumThroatMm ?? 8;
                           setInputs(prev => ({ ...prev, lugWeldThroatMm: Math.ceil(rec) }));
                         }}
-                        className="text-[10px] font-bold px-2 py-0.5 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
+                        className="text-[10px] font-bold px-2 py-0.5 bg-syspal-red text-white rounded hover:bg-syspal-red-hover transition-colors"
                       >
                         Auto-Size to {Math.ceil(results.detailedWeldCheck?.recommendedMinimumThroatMm ?? 8)}mm
                       </button>
@@ -1988,7 +2007,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
                 <span>Visual Blueprint:</span>
-                <span className="text-indigo-700">
+                <span className="text-syspal-red">
                   {inputs.riggingMethod === 'crane_slings_only' ? 'Direct Slings Wrapped Around Beam' :
                    inputs.riggingMethod === 'forklift_slung' ? 'Forklift Truck & Slung Beam Handling' : 'Welded Lifting Pad-Eyes'}
                 </span>
@@ -2059,13 +2078,13 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                         {nSlings > 1 ? (
                           <>
                             <line x1="320" y1="46" x2="320" y2="130" stroke="#64748b" strokeDasharray="3,3" strokeWidth="1" />
-                            <path d="M 320 85 A 38 38 0 0 0 342 80" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
-                            <text x="350" y="85" fill="#38bdf8" fontSize="11" fontWeight="bold">
+                            <path d="M 320 85 A 38 38 0 0 0 342 80" fill="none" stroke="#fb7185" strokeWidth="1.5" />
+                            <text x="350" y="85" fill="#fb7185" fontSize="11" fontWeight="bold">
                               θ = {results.calculatedSlingAngleDeg}°
                             </text>
                           </>
                         ) : (
-                          <text x="345" y="85" fill="#38bdf8" fontSize="11" fontWeight="bold">
+                          <text x="345" y="85" fill="#fb7185" fontSize="11" fontWeight="bold">
                             θ = 0° (Vertical Single Sling)
                           </text>
                         )}
@@ -2127,15 +2146,15 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                         {/* Spacing S Dimension */}
                         {nSlings > 1 ? (
                           <>
-                            <line x1="160" y1="245" x2="480" y2="245" stroke="#38bdf8" strokeWidth="1" />
-                            <line x1="160" y1="240" x2="160" y2="250" stroke="#38bdf8" strokeWidth="1" />
-                            <line x1="480" y1="240" x2="480" y2="250" stroke="#38bdf8" strokeWidth="1" />
-                            <text x="320" y="242" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle">
+                            <line x1="160" y1="245" x2="480" y2="245" stroke="#fb7185" strokeWidth="1" />
+                            <line x1="160" y1="240" x2="160" y2="250" stroke="#fb7185" strokeWidth="1" />
+                            <line x1="480" y1="240" x2="480" y2="250" stroke="#fb7185" strokeWidth="1" />
+                            <text x="320" y="242" fill="#fb7185" fontSize="10" fontWeight="bold" textAnchor="middle">
                               Outer Wrap Spacing S = {inputs.pickupPointsSpacingMeters}m ({nSlings} Slings)
                             </text>
                           </>
                         ) : (
-                          <text x="320" y="242" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle">
+                          <text x="320" y="242" fill="#fb7185" fontSize="10" fontWeight="bold" textAnchor="middle">
                             Central Single Pickup Point (No Angular Deration)
                           </text>
                         )}
@@ -2188,10 +2207,10 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   </text>
 
                   {/* Load Center Dimension Line */}
-                  <line x1="192" y1="250" x2="280" y2="250" stroke="#38bdf8" strokeWidth="1.5" />
-                  <line x1="192" y1="245" x2="192" y2="255" stroke="#38bdf8" strokeWidth="1.5" />
-                  <line x1="280" y1="245" x2="280" y2="255" stroke="#38bdf8" strokeWidth="1.5" />
-                  <text x="236" y="265" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle">
+                  <line x1="192" y1="250" x2="280" y2="250" stroke="#fb7185" strokeWidth="1.5" />
+                  <line x1="192" y1="245" x2="192" y2="255" stroke="#fb7185" strokeWidth="1.5" />
+                  <line x1="280" y1="245" x2="280" y2="255" stroke="#fb7185" strokeWidth="1.5" />
+                  <text x="236" y="265" fill="#fb7185" fontSize="10" fontWeight="bold" textAnchor="middle">
                     Actual Load Center = {inputs.actualLoadCenterMm} mm
                   </text>
 
@@ -2225,8 +2244,8 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                   {/* Angle θ Arc */}
                   <line x1="240" y1="50" x2="240" y2="120" stroke="#64748b" strokeDasharray="3,3" strokeWidth="1" />
-                  <path d="M 240 85 A 35 35 0 0 0 256 81" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
-                  <text x="262" y="88" fill="#38bdf8" fontSize="11" fontWeight="bold">
+                  <path d="M 240 85 A 35 35 0 0 0 256 81" fill="none" stroke="#fb7185" strokeWidth="1.5" />
+                  <text x="262" y="88" fill="#fb7185" fontSize="11" fontWeight="bold">
                     θ = {inputs.slingAngleToVerticalDeg}°
                   </text>
 
@@ -2262,7 +2281,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
 
                   {/* INSET: PAD-EYE TECHNICAL DRAWING BLUEPRINT (Right side: X=440 to 630) */}
                   <rect x="440" y="15" width="190" height="250" fill="#020617" stroke="#334155" strokeWidth="1" rx="8" />
-                  <text x="535" y="35" fill="#38bdf8" fontSize="11" fontWeight="bold" textAnchor="middle">
+                  <text x="535" y="35" fill="#fb7185" fontSize="11" fontWeight="bold" textAnchor="middle">
                     PAD-EYE BLUEPRINT
                   </text>
 
@@ -2281,12 +2300,12 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <text x="460" y="180" fill="#fbbf24" fontSize="9">a={inputs.lugWeldThroatMm}</text>
 
                   {/* Hole */}
-                  <circle cx="535" cy="110" r="16" fill="#020617" stroke="#38bdf8" strokeWidth="2" />
+                  <circle cx="535" cy="110" r="16" fill="#020617" stroke="#fb7185" strokeWidth="2" />
                   {/* Shackle Pin inside hole */}
                   <circle cx="535" cy="110" r="13" fill="rgba(245, 158, 11, 0.4)" stroke="#f59e0b" strokeWidth="1.5" />
 
                   {/* Blueprint Dimension annotations */}
-                  <text x="535" y="114" fill="#38bdf8" fontSize="9" textAnchor="middle">
+                  <text x="535" y="114" fill="#fb7185" fontSize="9" textAnchor="middle">
                     ⌀{inputs.lugHoleDiameterMm}
                   </text>
                   <text x="535" y="80" fill="#94a3b8" fontSize="9" textAnchor="middle">
@@ -2298,7 +2317,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
                   <text x="535" y="230" fill="#fbbf24" fontSize="8.5" textAnchor="middle">
                     Double Fillet: a = {inputs.lugWeldThroatMm} mm, Lw = {inputs.lugWeldLengthMm} mm
                   </text>
-                  <text x="535" y="244" fill="#a5b4fc" fontSize="8" textAnchor="middle">
+                  <text x="535" y="244" fill="#fda4af" fontSize="8" textAnchor="middle">
                     Shackle Pin: ⌀{selectedShackle.pinDiameterMm} mm (WLL {inputs.shackleWllTonnes}t)
                   </text>
                 </svg>
@@ -2323,7 +2342,7 @@ export const LiftingCalculator: React.FC<LiftingCalculatorProps> = ({
               className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors"
             >
               <div className="flex items-center gap-2">
-                <Scale className="w-4 h-4 text-indigo-600" />
+                <Scale className="w-4 h-4 text-syspal-red" />
                 <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                   {inputs.riggingMethod === 'crane_slings_only'
                     ? 'Detailed Sling Rigging Mathematical Verifications (EN 1492 / EN 13414 / EN 13155)'

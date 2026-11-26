@@ -12,6 +12,7 @@ import {
   AccessPlatform3DResults,
 } from '../types';
 import { STANDARD_SECTIONS, STEEL_GRADES, SHACKLE_CATALOG } from '../data/steelSections';
+import { resolveHollowBoxSection } from './platform3dCalculations';
 
 // Helper to safely capture a DOM element to PNG data URL using html2canvas
 export async function captureElementToDataUrl(elementId: string): Promise<string | null> {
@@ -34,7 +35,13 @@ export async function captureElementToDataUrl(elementId: string): Promise<string
   }
 }
 
-// Draw standard document header on any jsPDF instance
+interface PdfPageContext {
+  metadata: ProjectMetadata;
+  title: string;
+  subtitle: string;
+}
+
+// Draw standard document header on any jsPDF instance (strict A4 14..196mm bounds)
 function drawPdfHeader(
   doc: jsPDF,
   title: string,
@@ -43,55 +50,68 @@ function drawPdfHeader(
   pageNumber: number,
   totalPages = 1
 ) {
-  // Top brand band
-  doc.setFillColor(15, 23, 42); // slate-900
+  // Top brand band (SYSPAL Dark Charcoal #18181B + Crimson Red #D4142A logo plate)
+  doc.setFillColor(24, 24, 27);
   doc.rect(0, 0, 210, 18, 'F');
 
+  // Crimson Red SYSPAL Logo Badge matching uploaded corporate mark
+  doc.setFillColor(212, 20, 42);
+  doc.roundedRect(14, 3.5, 25, 11, 1.2, 1.2, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('EUROSTRUCT 1090', 14, 11);
+  doc.text('SYSPAL', 26.5, 10.8, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(190, 205, 225);
-  doc.text('Certified Structural Steel & Lifting Verification Suite · EN 1090 & Eurocode 3', 68, 11);
+  doc.setFontSize(8);
+  doc.setTextColor(212, 212, 216);
+  doc.text('Structural Steel, Access Platforms & Safe Lifting · EN 1090 & Eurocode 3', 43, 10.8, { maxWidth: 129 });
 
-  // Execution Class Badge in header
-  doc.setFillColor(67, 56, 202); // indigo-700
-  doc.roundedRect(178, 4, 20, 10, 1.5, 1.5, 'F');
+  // Execution Class Badge in header (SYSPAL Crimson Red #D4142A)
+  doc.setFillColor(212, 20, 42);
+  doc.roundedRect(176, 4, 20, 10, 1.5, 1.5, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text(metadata.executionClass || 'EXC2', 188, 10.5, { align: 'center' });
+  doc.text(metadata.executionClass || 'EXC2', 186, 10.5, { align: 'center' });
+
+  // Crisp crimson accent stripe below top band
+  doc.setFillColor(212, 20, 42);
+  doc.rect(0, 17.5, 210, 0.8, 'F');
 
   // Document Title Banner
-  doc.setFillColor(248, 250, 252); // slate-50
-  doc.rect(0, 18, 210, 19, 'F');
-  doc.setDrawColor(226, 232, 240); // slate-200
+  doc.setFillColor(248, 249, 250);
+  doc.rect(0, 18.3, 210, 18.7, 'F');
+  doc.setDrawColor(226, 232, 240);
   doc.line(0, 37, 210, 37);
 
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(24, 24, 27);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text(title, 14, 28);
+  doc.setFontSize(12.5);
+  doc.text(title, 14, 26.5, { maxWidth: 182 });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(subtitle, 14, 33.5);
-
-  // Project Info strip
-  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(subtitle, 14, 33, { maxWidth: 182 });
+
+  // Project Info strip (strictly within 14..196mm)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Project: ${metadata.projectName || 'Steel Project'} (${metadata.projectNumber || 'PRJ-1090'})`, 14, 43);
-  doc.text(`Fabricator: ${metadata.fabricatorName || 'EuroSteel Ltd'}`, 110, 43);
-  doc.text(`Date: ${metadata.declarationDate || new Date().toISOString().split('T')[0]}`, 172, 43);
+  const projectLabel = `Project: ${metadata.projectName || 'SYSPAL Project'} (${metadata.projectNumber || 'PRJ-1090'})`;
+  const fabLabel = `Fabricator: ${metadata.fabricatorName || 'SYSPAL Ltd'}`;
+  const dateLabel = `Date: ${metadata.declarationDate || new Date().toISOString().split('T')[0]}`;
+
+  doc.text(projectLabel, 14, 42.5, { maxWidth: 88 });
+  doc.text(fabLabel, 104, 42.5, { maxWidth: 56 });
+  doc.text(dateLabel, 196, 42.5, { align: 'right' });
 
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.3);
   doc.line(14, 46, 196, 46);
+  void pageNumber;
+  void totalPages;
 }
 
 // Draw standard document footer
@@ -104,39 +124,117 @@ function drawPdfFooter(doc: jsPDF, pageNumber: number, totalPages = 1) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(148, 163, 184);
-  doc.text('EuroStruct 1090 · Compliance with EN 1090-1, EN 1090-2:2018, EN 1993-1-1 & EN 13155 / LOLER', 14, y + 4.5);
+  doc.text('SYSPAL Structural Suite · EN 1090-1, EN 1090-2:2018, EN 1993-1-1 / -1-4 & EN ISO 14122 / LOLER', 14, y + 4.5, { maxWidth: 150 });
   doc.text(`Page ${pageNumber} of ${totalPages}`, 196, y + 4.5, { align: 'right' });
 }
 
-// Draw an engineering table section
+// Stamp accurate "Page i of N" footers on every page at the end of generation
+function applyPageFooters(doc: jsPDF) {
+  const total = doc.getNumberOfPages();
+  for (let p = 1; p <= total; p++) {
+    doc.setPage(p);
+    drawPdfFooter(doc, p, total);
+  }
+}
+
+// Ensure enough vertical room remains above footer; otherwise break page cleanly
+function ensurePageSpace(
+  doc: jsPDF,
+  currentY: number,
+  neededHeight: number,
+  pageCtx?: PdfPageContext
+): number {
+  if (currentY + neededHeight <= 278) {
+    return currentY;
+  }
+  doc.addPage();
+  if (pageCtx) {
+    drawPdfHeader(
+      doc,
+      pageCtx.title,
+      pageCtx.subtitle,
+      pageCtx.metadata,
+      doc.getNumberOfPages(),
+      doc.getNumberOfPages()
+    );
+  }
+  return 51;
+}
+
+// Draw section bar safely within 14..196mm
+function drawSectionBar(
+  doc: jsPDF,
+  startY: number,
+  heading: string,
+  pageCtx?: PdfPageContext
+): number {
+  const y = ensurePageSpace(doc, startY, 22, pageCtx);
+  doc.setFillColor(30, 41, 59);
+  doc.rect(14, y, 182, 5.5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text(heading, 17, y + 4, { maxWidth: 176 });
+  return y + 5.5;
+}
+
+// Draw an engineering table section with strict A4 text wrapping & auto page-breaks
 function drawTable(
   doc: jsPDF,
   startY: number,
   headers: [string, string],
-  rows: [string, string][]
+  rows: [string, string][],
+  pageCtx?: PdfPageContext
 ): number {
-  let y = startY;
   const col1X = 14;
-  const col2X = 110;
-  const col1W = 96;
-  const col2W = 86;
-  const rowH = 6.2;
+  const col1W = 66;
+  const col2X = 80; // 14 + 66
+  const col2W = 116; // 80 + 116 = 196mm (exact A4 14mm right margin)
+  const headerH = 6.5;
 
-  // Header row
-  doc.setFillColor(241, 245, 249);
-  doc.rect(col1X, y, col1W + col2W, rowH, 'F');
-  doc.setDrawColor(203, 213, 225);
-  doc.rect(col1X, y, col1W + col2W, rowH, 'S');
+  const drawHeaderBar = (barY: number) => {
+    doc.setFillColor(241, 245, 249);
+    doc.rect(col1X, barY, col1W + col2W, headerH, 'F');
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(col1X, barY, col1W + col2W, headerH, 'S');
+    doc.line(col2X, barY, col2X, barY + headerH);
 
-  doc.setTextColor(51, 65, 85);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.text(headers[0], col1X + 3, y + 4.2);
-  doc.text(headers[1], col2X + 3, y + 4.2);
-  y += rowH;
+    doc.setTextColor(51, 65, 85);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.text(headers[0], col1X + 2.5, barY + 4.3, { maxWidth: col1W - 5 });
+    doc.text(headers[1], col2X + 2.5, barY + 4.3, { maxWidth: col2W - 5 });
+    return barY + headerH;
+  };
 
-  // Data rows
+  let y = ensurePageSpace(doc, startY, headerH + 8, pageCtx);
+  y = drawHeaderBar(y);
+
   rows.forEach((row, i) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    const leftLines: string[] = doc.splitTextToSize(String(row[0] ?? ''), col1W - 5);
+
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(7.5);
+    const rightLines: string[] = doc.splitTextToSize(String(row[1] ?? ''), col2W - 5);
+
+    const lineCount = Math.max(1, leftLines.length, rightLines.length);
+    const rowH = Math.max(6.2, lineCount * 3.5 + 2.7);
+
+    if (pageCtx && y + rowH > 278) {
+      doc.addPage();
+      drawPdfHeader(
+        doc,
+        pageCtx.title,
+        pageCtx.subtitle,
+        pageCtx.metadata,
+        doc.getNumberOfPages(),
+        doc.getNumberOfPages()
+      );
+      y = drawHeaderBar(51);
+    }
+
     if (i % 2 === 1) {
       doc.setFillColor(248, 250, 252);
       doc.rect(col1X, y, col1W + col2W, rowH, 'F');
@@ -148,12 +246,12 @@ function drawTable(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text(row[0], col1X + 3, y + 4.2);
+    doc.text(leftLines, col1X + 2.5, y + 4.1);
 
     doc.setFont('courier', 'bold');
-    doc.setFontSize(8);
+    doc.setFontSize(7.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(row[1], col2X + 3, y + 4.2);
+    doc.text(rightLines, col2X + 2.5, y + 4.1);
 
     y += rowH;
   });
@@ -198,13 +296,19 @@ export async function exportStructuralPdf({
     preset: 'eurocode_standard',
   };
 
+  const structPageCtx: PdfPageContext = {
+    metadata,
+    title: 'STRUCTURAL BEAM CALCULATION SHEET',
+    subtitle: 'Eurocode 3 (EN 1993-1-1:2005) & EN 1090-2 Structural Steel Verification',
+  };
+
   // ----------------------------------------------------
   // PAGE 1: INPUTS, LOADS, SAFETY FACTORS & CALCULATIONS
   // ----------------------------------------------------
   drawPdfHeader(
     doc,
-    'STRUCTURAL BEAM CALCULATION SHEET',
-    'Eurocode 3 (EN 1993-1-1:2005) & EN 1090-2 Structural Steel Verification',
+    structPageCtx.title,
+    structPageCtx.subtitle,
     metadata,
     1,
     totalPages
@@ -212,38 +316,32 @@ export async function exportStructuralPdf({
 
   let curY = 51;
 
-  // Pass/Fail Banner
+  // Pass/Fail Banner (two clean lines inside 14..196mm)
   const isPass = results.overallStatus === 'PASS';
   doc.setFillColor(isPass ? 236 : 254, isPass ? 253 : 242, isPass ? 245 : 242);
-  doc.roundedRect(14, curY, 182, 12, 1.5, 1.5, 'F');
+  doc.roundedRect(14, curY, 182, 14, 1.5, 1.5, 'F');
   doc.setDrawColor(isPass ? 16 : 239, isPass ? 185 : 68, isPass ? 129 : 68);
   doc.setLineWidth(0.5);
-  doc.roundedRect(14, curY, 182, 12, 1.5, 1.5, 'S');
+  doc.roundedRect(14, curY, 182, 14, 1.5, 1.5, 'S');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(isPass ? 4 : 185, isPass ? 120 : 28, isPass ? 87 : 28);
-  doc.text(`STATUS: ${results.overallStatus} · ALL EUROCODE 3 ULS & SLS LIMIT STATES VERIFIED`, 20, curY + 7.5);
+  doc.text(`STATUS: ${results.overallStatus} · EUROCODE 3 ULS & SLS LIMIT STATES VERIFICATION`, 18, curY + 5.8, { maxWidth: 174 });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(7.8);
   doc.text(
-    `Bending: ${(results.bendingUtilization * 100).toFixed(1)}% | Shear: ${(results.shearUtilization * 100).toFixed(1)}% | Deflection: ${(results.deflectionUtilization * 100).toFixed(1)}%`,
-    190,
-    curY + 7.5,
-    { align: 'right' }
+    `Bending: ${(results.bendingUtilization * 100).toFixed(1)}%  |  Shear: ${(results.shearUtilization * 100).toFixed(1)}%  |  Deflection: ${(results.deflectionUtilization * 100).toFixed(1)}%`,
+    18,
+    curY + 11.2,
+    { maxWidth: 174 }
   );
 
-  curY += 16;
+  curY += 17.5;
 
   // Section 1: Member Geometry & Steel Grade
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('1. MEMBER SPECIFICATION & CROSS-SECTION PROPERTIES', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '1. MEMBER SPECIFICATION & CROSS-SECTION PROPERTIES', structPageCtx);
 
   curY = drawTable(
     doc,
@@ -259,19 +357,14 @@ export async function exportStructuralPdf({
       ['Plastic Modulus Wpl,y / Elastic Wel,y', `${selectedSection.plasticSectionModulusY} cm³ / ${selectedSection.elasticSectionModulusY} cm³`],
       ['Second Moment of Area (Iy)', `${selectedSection.secondMomentOfAreaY} cm⁴`],
       ['Lateral Torsional Restraint', inputs.lateralRestraint === 'continuous' ? 'Continuous (Top Flange Fully Restrained)' : inputs.lateralRestraint === 'intermediate_halves' ? 'Intermediate Restraint at L/2' : 'Ends Only (Unrestrained Span)'],
-    ]
+    ],
+    structPageCtx
   );
 
   curY += 3;
 
   // Section 2: Loading Actions & Partial Safety Factors
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('2. DESIGN ACTIONS (EN 1990) & PARTIAL SAFETY FACTORS (γM)', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '2. DESIGN ACTIONS (EN 1990) & PARTIAL SAFETY FACTORS (γM)', structPageCtx);
 
   const psfRationale = psf.isCustomOverride
     ? `User Override (γM0=${psf.gammaM0.toFixed(2)}, γM1=${psf.gammaM1.toFixed(2)}, γM2=${psf.gammaM2.toFixed(2)})`
@@ -313,19 +406,14 @@ export async function exportStructuralPdf({
     doc,
     curY,
     ['Design Action / Safety Factor', 'Value & Formulation'],
-    loadRows
+    loadRows,
+    structPageCtx
   );
 
   curY += 3;
 
   // Section 3: ULS & SLS Verification Results
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('3. EUROCODE 3 DESIGN VERIFICATION CALCULATIONS & CHECKS', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '3. EUROCODE 3 DESIGN VERIFICATION CALCULATIONS & CHECKS', structPageCtx);
 
   curY = drawTable(
     doc,
@@ -360,10 +448,9 @@ export async function exportStructuralPdf({
         'Vertical End Reactions (Ra / Rb)',
         `Left Ra = ${results.reactionRa.toFixed(2)} kN | Right Rb = ${results.reactionRb.toFixed(2)} kN`,
       ],
-    ]
+    ],
+    structPageCtx
   );
-
-  drawPdfFooter(doc, 1, totalPages);
 
   // ----------------------------------------------------
   // PAGE 2: DIAGRAMS, ATTACHED PHOTO & SIGN-OFF
@@ -508,14 +595,9 @@ export async function exportStructuralPdf({
     page2Y += 34;
   }
 
+  page2Y = ensurePageSpace(doc, page2Y, 42, structPageCtx);
   // Section 6: Engineering Certification & Sign-off Block
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, page2Y, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('6. ENGINEERING AUTHORIZATION & RWC SIGN-OFF', 17, page2Y + 4);
-  page2Y += 5.5;
+  page2Y = drawSectionBar(doc, page2Y, '6. ENGINEERING AUTHORIZATION & RWC SIGN-OFF', structPageCtx);
 
   const signH = 34;
   doc.setFillColor(248, 250, 252);
@@ -526,11 +608,11 @@ export async function exportStructuralPdf({
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text(`Signatory Name: ${metadata.signatoryName || 'Responsible Welding Coordinator'}`, 18, page2Y + 7);
-  doc.text(`Role: ${metadata.signatoryRole || 'RWC (ISO 14731 / EN 1090-2)'}`, 18, page2Y + 12);
-  doc.text(`Company: ${metadata.signatoryCompany || metadata.fabricatorName}`, 18, page2Y + 17);
-  doc.text(`Registration / Diploma: ${metadata.signatoryRegistrationNo || 'IWE-UK-4892'}`, 18, page2Y + 22);
-  doc.text(`Date of Approval: ${metadata.signatureDate || metadata.declarationDate}`, 18, page2Y + 27);
+  doc.text(`Signatory Name: ${metadata.signatoryName || 'Responsible Welding Coordinator'}`, 18, page2Y + 7, { maxWidth: 102 });
+  doc.text(`Role: ${metadata.signatoryRole || 'RWC (ISO 14731 / EN 1090-2)'}`, 18, page2Y + 12, { maxWidth: 102 });
+  doc.text(`Company: ${metadata.signatoryCompany || metadata.fabricatorName}`, 18, page2Y + 17, { maxWidth: 102 });
+  doc.text(`Registration / Diploma: ${metadata.signatoryRegistrationNo || 'IWE-UK-4892'}`, 18, page2Y + 22, { maxWidth: 102 });
+  doc.text(`Date of Approval: ${metadata.signatureDate || metadata.declarationDate}`, 18, page2Y + 27, { maxWidth: 102 });
 
   // Signature image or stamp
   if (metadata.isDocumentSigned && metadata.signatureDataUrl) {
@@ -548,7 +630,7 @@ export async function exportStructuralPdf({
     doc.text('Authorised Signature & Company Stamp', 155, page2Y + 27, { align: 'center' });
   }
 
-  drawPdfFooter(doc, 2, totalPages);
+  applyPageFooters(doc);
 
   // Trigger browser download
   const safeName = (metadata.projectName || 'Structural_Calculation').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -576,13 +658,19 @@ export async function exportLiftingPdf({
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const totalPages = 2;
 
+  const liftPageCtx: PdfPageContext = {
+    metadata,
+    title: 'SAFE LIFTING & RIGGING SPECIFICATION PLAN',
+    subtitle: 'EN 13155, EN 13414 & LOLER Lifting Operations Compliance Verification',
+  };
+
   // ----------------------------------------------------
   // PAGE 1: LIFTING PARAMETERS, SLING COUNT & CAPACITIES
   // ----------------------------------------------------
   drawPdfHeader(
     doc,
-    'SAFE LIFTING & RIGGING SPECIFICATION PLAN',
-    'EN 13155, EN 13414 & LOLER Lifting Operations Compliance Verification',
+    liftPageCtx.title,
+    liftPageCtx.subtitle,
     metadata,
     1,
     totalPages
@@ -590,41 +678,35 @@ export async function exportLiftingPdf({
 
   let curY = 51;
 
-  // Pass/Fail Banner
+  // Pass/Fail Banner (two clean lines within 14..196mm)
   const isPass = results.overallLiftingStatus === 'PASS';
   doc.setFillColor(isPass ? 236 : 254, isPass ? 253 : 242, isPass ? 245 : 242);
-  doc.roundedRect(14, curY, 182, 12, 1.5, 1.5, 'F');
+  doc.roundedRect(14, curY, 182, 14, 1.5, 1.5, 'F');
   doc.setDrawColor(isPass ? 16 : 239, isPass ? 185 : 68, isPass ? 129 : 68);
   doc.setLineWidth(0.5);
-  doc.roundedRect(14, curY, 182, 12, 1.5, 1.5, 'S');
+  doc.roundedRect(14, curY, 182, 14, 1.5, 1.5, 'S');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(isPass ? 4 : 185, isPass ? 120 : 28, isPass ? 87 : 28);
-  doc.text(`STATUS: ${results.overallLiftingStatus} · SAFE LIFTING RIGGING VERIFIED`, 20, curY + 7.5);
+  doc.text(`STATUS: ${results.overallLiftingStatus} · SAFE LIFTING RIGGING VERIFIED`, 18, curY + 5.8, { maxWidth: 174 });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(7.8);
   const slingUtilStr = results.slingCapacityUtilization !== undefined
     ? `Sling Utilization: ${(results.slingCapacityUtilization * 100).toFixed(1)}%`
     : `Sling Tension: ${results.slingTensionPerLegKn.toFixed(1)} kN`;
   doc.text(
-    `Factored Load: ${results.factoredDynamicLiftLoadKn.toFixed(1)} kN | ${slingUtilStr}`,
-    190,
-    curY + 7.5,
-    { align: 'right' }
+    `Factored Load: ${results.factoredDynamicLiftLoadKn.toFixed(1)} kN  |  ${slingUtilStr}`,
+    18,
+    curY + 11.2,
+    { maxWidth: 174 }
   );
 
-  curY += 16;
+  curY += 17.5;
 
-  // Section 1: Rigging Method & Sling Parameters (USER REQUESTED FEATURE HIGHLIGHT)
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('1. RIGGING METHOD & SLING CONFIGURATION SPECIFICATION', 17, curY + 4);
-  curY += 5.5;
+  // Section 1: Rigging Method & Sling Parameters
+  curY = drawSectionBar(doc, curY, '1. RIGGING METHOD & SLING CONFIGURATION SPECIFICATION', liftPageCtx);
 
   const methodName = inputs.riggingMethod === 'crane_slings_only'
     ? 'Direct Slings Wrapped Around Beam (No Welded Lugs)'
@@ -649,19 +731,14 @@ export async function exportLiftingPdf({
       ['Sling Angle to Vertical (θ)', `${results.calculatedSlingAngleDeg.toFixed(1)}° (Geometry: ${inputs.pickupPointsSpacingMeters.toFixed(2)}m spacing, ${inputs.slingLengthMeters.toFixed(2)}m length)`],
       ['Flange Corner Edge Protection', inputs.edgeProtection === 'softeners_fitted' ? 'FITTED (Heavy-duty corner softeners / wear sleeves)' : 'NONE (Risk of sharp edge cut / abrasion)'],
       ['Hook Height Above Pickup Points', `${results.calculatedHookHeightMeters.toFixed(2)} m`],
-    ]
+    ],
+    liftPageCtx
   );
 
   curY += 3;
 
   // Section 2: Weight Breakdown & Lifting Safety Factors
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('2. WEIGHT BREAKDOWN & EN 13155 SAFETY FACTORS', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '2. WEIGHT BREAKDOWN & EN 13155 SAFETY FACTORS', liftPageCtx);
 
   curY = drawTable(
     doc,
@@ -675,19 +752,14 @@ export async function exportLiftingPdf({
       ['Center of Gravity Factor (k_CoG)', `${inputs.centerOfGravityFactor.toFixed(2)} (Skew load distribution)`],
       ['Consequence Factor (γ_lift)', `${inputs.consequenceFactor.toFixed(2)} (EN 13155 / LOLER safety margin)`],
       ['Total Factored Dynamic Lift Load', `${results.factoredDynamicLiftLoadKn.toFixed(2)} kN (${(results.factoredDynamicLiftLoadKn * 101.97).toFixed(0)} kg design load)`],
-    ]
+    ],
+    liftPageCtx
   );
 
   curY += 3;
 
   // Section 3: Sling Leg Tension & Hardware Verification
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('3. RIGGING TENSION & STRUCTURAL VERIFICATION', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '3. RIGGING TENSION & STRUCTURAL VERIFICATION', liftPageCtx);
 
   const rowsP3: [string, string][] = [
     [
@@ -726,9 +798,7 @@ export async function exportLiftingPdf({
     ]);
   }
 
-  curY = drawTable(doc, curY, ['Component / Check', 'Engineering Verification'], rowsP3);
-
-  drawPdfFooter(doc, 1, totalPages);
+  curY = drawTable(doc, curY, ['Component / Check', 'Engineering Verification'], rowsP3, liftPageCtx);
 
   // ----------------------------------------------------
   // PAGE 2: RIGGING DIAGRAM, ATTACHED PHOTO & SIGN-OFF
@@ -863,14 +933,9 @@ export async function exportLiftingPdf({
     page2Y += 34;
   }
 
+  page2Y = ensurePageSpace(doc, page2Y, 42, liftPageCtx);
   // Section 6: Appointed Person / Lifting Supervisor Authorization
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, page2Y, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('6. APPOINTED PERSON (LIFTING) & RWC AUTHORIZATION', 17, page2Y + 4);
-  page2Y += 5.5;
+  page2Y = drawSectionBar(doc, page2Y, '6. APPOINTED PERSON (LIFTING) & RWC AUTHORIZATION', liftPageCtx);
 
   const signH = 34;
   doc.setFillColor(248, 250, 252);
@@ -881,11 +946,11 @@ export async function exportLiftingPdf({
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text(`Appointed Person / RWC: ${metadata.signatoryName || 'Appointed Lifting Supervisor'}`, 18, page2Y + 7);
-  doc.text(`Qualifications: BS 7121 Appointed Person / ISO 14731 RWC`, 18, page2Y + 12);
-  doc.text(`Fabricator / Contractor: ${metadata.fabricatorName || 'EuroSteel Ltd'}`, 18, page2Y + 17);
-  doc.text(`Lift Plan Ref: ${metadata.projectNumber}-LP01`, 18, page2Y + 22);
-  doc.text(`Date of Approval: ${metadata.signatureDate || metadata.declarationDate}`, 18, page2Y + 27);
+  doc.text(`Appointed Person / RWC: ${metadata.signatoryName || 'Appointed Lifting Supervisor'}`, 18, page2Y + 7, { maxWidth: 102 });
+  doc.text(`Qualifications: BS 7121 Appointed Person / ISO 14731 RWC`, 18, page2Y + 12, { maxWidth: 102 });
+  doc.text(`Fabricator / Contractor: ${metadata.fabricatorName || 'SYSPAL Ltd'}`, 18, page2Y + 17, { maxWidth: 102 });
+  doc.text(`Lift Plan Ref: ${metadata.projectNumber}-LP01`, 18, page2Y + 22, { maxWidth: 102 });
+  doc.text(`Date of Approval: ${metadata.signatureDate || metadata.declarationDate}`, 18, page2Y + 27, { maxWidth: 102 });
 
   if (metadata.isDocumentSigned && metadata.signatureDataUrl) {
     doc.addImage(metadata.signatureDataUrl, 'PNG', 125, page2Y + 4, 60, 20);
@@ -902,7 +967,7 @@ export async function exportLiftingPdf({
     doc.text('Lifting Supervisor Signature', 155, page2Y + 27, { align: 'center' });
   }
 
-  drawPdfFooter(doc, 2, totalPages);
+  applyPageFooters(doc);
 
   const safeName = (metadata.projectName || 'Lifting_Plan').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`${safeName}_Safe_Lifting_Plan.pdf`);
@@ -945,6 +1010,7 @@ export async function exportDocumentationPdf({
 
   const [title, sub] = titles[activeDocTab] || ['EN 1090 COMPLIANCE DOCUMENT', 'Eurocode & Certified Steelwork'];
 
+  const docPageCtx: PdfPageContext = { metadata, title, subtitle: sub };
   drawPdfHeader(doc, title, sub, metadata, 1, 1);
 
   let curY = 51;
@@ -966,13 +1032,13 @@ export async function exportDocumentationPdf({
     doc.rect(14, curY, 182, 18, 'S');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
+    doc.setFontSize(10);
     doc.setTextColor(15, 23, 42);
-    doc.text(`Document Mark: ${metadata.componentMark || 'BM-101'} · Execution Class ${metadata.executionClass}`, 20, curY + 8);
+    doc.text(`Document Mark: ${metadata.componentMark || 'BM-101'} · Execution Class ${metadata.executionClass}`, 18, curY + 7.5, { maxWidth: 174 });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
-    doc.text(`FPC Certificate No: ${metadata.fpcCertificateNumber} | Notified Body: ${metadata.notifiedBodyNumber}`, 20, curY + 14);
+    doc.text(`FPC Certificate No: ${metadata.fpcCertificateNumber} | Notified Body: ${metadata.notifiedBodyNumber}`, 18, curY + 13.5, { maxWidth: 174 });
 
     curY += 22;
 
@@ -990,20 +1056,16 @@ export async function exportDocumentationPdf({
         ['Structural Steel Section & Grade', `${structuralInputs.steelGrade} per EN 10025-2`],
         ['Welding Coordination (RWC)', `${metadata.responsibleWeldingCoordinator} (ISO 14731 / ISO 3834-2)`],
         ['CE / UKCA Marking Applicability', 'Mandatory for load-bearing structural steel in the UK and European Union'],
-      ]
+      ],
+      docPageCtx
     );
 
     curY += 6;
 
     // Attached Photo if available
     if (photo && photo.dataUrl) {
-      doc.setFillColor(30, 41, 59);
-      doc.rect(14, curY, 182, 5.5, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.text('ATTACHED QUALITY / INSPECTION PHOTO', 17, curY + 4);
-      curY += 7.5;
+      curY = ensurePageSpace(doc, curY, 62, docPageCtx);
+      curY = drawSectionBar(doc, curY, 'ATTACHED QUALITY / INSPECTION PHOTO', docPageCtx) + 2;
 
       const photoW = 80;
       const photoH = 50;
@@ -1019,12 +1081,13 @@ export async function exportDocumentationPdf({
       doc.setFontSize(7.5);
       doc.setTextColor(71, 85, 105);
       doc.text(doc.splitTextToSize(photo.caption || photo.name, 90), 100, curY + 15);
-      doc.text(`Recorded: ${photo.uploadedAt}`, 100, curY + 38);
+      doc.text(`Recorded: ${photo.uploadedAt}`, 100, curY + 38, { maxWidth: 90 });
 
       curY += photoH + 6;
     }
 
     // Signature Box
+    curY = ensurePageSpace(doc, curY, 34, docPageCtx);
     doc.setFillColor(248, 250, 252);
     doc.rect(14, curY, 182, 30, 'F');
     doc.setDrawColor(203, 213, 225);
@@ -1033,11 +1096,11 @@ export async function exportDocumentationPdf({
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(51, 65, 85);
-    doc.text(`Signed for and on behalf of the manufacturer:`, 18, curY + 8);
+    doc.text(`Signed for and on behalf of the manufacturer:`, 18, curY + 8, { maxWidth: 102 });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text(`${metadata.signatoryName} · ${metadata.signatoryRole}`, 18, curY + 15);
-    doc.text(`Date: ${metadata.signatureDate || metadata.declarationDate}`, 18, curY + 22);
+    doc.text(`${metadata.signatoryName} · ${metadata.signatoryRole}`, 18, curY + 15, { maxWidth: 102 });
+    doc.text(`Date: ${metadata.signatureDate || metadata.declarationDate}`, 18, curY + 22, { maxWidth: 102 });
 
     if (metadata.isDocumentSigned && metadata.signatureDataUrl) {
       doc.addImage(metadata.signatureDataUrl, 'PNG', 125, curY + 3, 55, 18);
@@ -1051,7 +1114,7 @@ export async function exportDocumentationPdf({
     }
   }
 
-  drawPdfFooter(doc, 1, 1);
+  applyPageFooters(doc);
 
   const safeName = (metadata.projectName || 'EN1090_Dossier').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`${safeName}_${activeDocTab.toUpperCase()}_Report.pdf`);
@@ -1079,10 +1142,16 @@ export async function exportSolidWorksPdf({
 }: ExportSolidWorksPdfOptions): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
+  const swPageCtx: PdfPageContext = {
+    metadata,
+    title: 'SOLIDWORKS CAD MODEL & EQUATIONS SPECIFICATION',
+    subtitle: 'Certified Parametric Equations & Weldment Profile Definition for SolidWorks 2020-2026',
+  };
+
   drawPdfHeader(
     doc,
-    'SOLIDWORKS CAD MODEL & EQUATIONS SPECIFICATION',
-    'Certified Parametric Equations & Weldment Profile Definition for SolidWorks 2020-2026',
+    swPageCtx.title,
+    swPageCtx.subtitle,
     metadata,
     1,
     1
@@ -1097,13 +1166,7 @@ export async function exportSolidWorksPdf({
        STANDARD_SECTIONS[0]);
 
   // Section 1: CAD Parametric Variables
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('1. SOLIDWORKS GLOBAL VARIABLES & EQUATIONS MAP', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '1. SOLIDWORKS GLOBAL VARIABLES & EQUATIONS MAP', swPageCtx);
 
   curY = drawTable(
     doc,
@@ -1121,48 +1184,52 @@ export async function exportSolidWorksPdf({
       ['"Lug_Thickness"', `${liftingInputs.lugThicknessMm} mm (Pad-eye plate thickness)`],
       ['"Lug_Hole_Diameter"', `${liftingInputs.lugHoleDiameterMm} mm (Pin hole diameter dh)`],
       ['"Fillet_Weld_Throat_a"', `${liftingInputs.lugWeldThroatMm} mm (Weld throat thickness)`],
-    ]
+    ],
+    swPageCtx
   );
 
   curY += 4;
 
-  // Section 2: SolidWorks Import Guide
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('2. EQUATIONS IMPORT & MODEL GENERATION PROTOCOL', 17, curY + 4);
-  curY += 5.5;
-
-  doc.setFillColor(248, 250, 252);
-  doc.rect(14, curY, 182, 60, 'F');
-  doc.setDrawColor(203, 213, 225);
-  doc.rect(14, curY, 182, 60, 'S');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('How to Link Parametric Equations to SolidWorks Part / Assembly:', 20, curY + 8);
+  // Section 2: SolidWorks Import Guide (strictly wrapped inside 14..196mm)
+  curY = drawSectionBar(doc, curY, '2. EQUATIONS IMPORT & MODEL GENERATION PROTOCOL', swPageCtx);
 
   const steps = [
     '1. In SolidWorks, navigate to: Tools > Equations... (or right-click Equations folder in FeatureManager).',
     '2. Click "Import..." and select the generated .txt equations file exported from the SolidWorks CAD tab.',
-    '3. Check "Link to external file" so dimension updates in EuroStruct 1090 automatically refresh your 3D CAD model.',
+    '3. Check "Link to external file" so dimension updates in SYSPAL Structural Suite automatically refresh your 3D CAD model.',
     '4. Set your sketch dimensions to equal the Global Variables (e.g. Dimension = "Span_Length").',
     '5. SolidWorks weldment profile library automatically pulls the exact Eurocode profile dimensions.',
   ];
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
+  const wrappedSteps = steps.map((s) => doc.splitTextToSize(s, 172) as string[]);
+  const stepsBoxH = 12 + wrappedSteps.reduce((acc, lines) => acc + lines.length * 4 + 2, 0);
+  curY = ensurePageSpace(doc, curY, stepsBoxH + 4, swPageCtx);
+
+  doc.setFillColor(248, 250, 252);
+  doc.rect(14, curY, 182, stepsBoxH, 'F');
+  doc.setDrawColor(203, 213, 225);
+  doc.rect(14, curY, 182, stepsBoxH, 'S');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('How to Link Parametric Equations to SolidWorks Part / Assembly:', 18, curY + 7, { maxWidth: 174 });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  steps.forEach((step, idx) => {
-    doc.text(step, 20, curY + 16 + idx * 7.5);
+  let stepY = curY + 13.5;
+  wrappedSteps.forEach((lines) => {
+    doc.text(lines, 18, stepY);
+    stepY += lines.length * 4 + 2;
   });
 
-  curY += 66;
+  curY += stepsBoxH + 5;
 
   // Section 3: Engineering Compliance Summary
+  curY = ensurePageSpace(doc, curY, 30, swPageCtx);
   doc.setFillColor(241, 245, 249);
   doc.rect(14, curY, 182, 28, 'F');
   doc.setDrawColor(203, 213, 225);
@@ -1171,16 +1238,16 @@ export async function exportSolidWorksPdf({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(30, 41, 59);
-  doc.text('Structural & Rigging Design Validation Summary:', 20, curY + 7);
+  doc.text('Structural & Rigging Design Validation Summary:', 18, curY + 7, { maxWidth: 174 });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`- Structural Bending Utilization: ${(structuralResults.bendingUtilization * 100).toFixed(1)}% (${structuralResults.overallStatus})`, 20, curY + 13);
-  doc.text(`- Dynamic Lift Load: ${liftingResults.factoredDynamicLiftLoadKn.toFixed(1)} kN with ${liftingInputs.numberOfSlings || 2} slings (${liftingResults.overallLiftingStatus})`, 20, curY + 18);
-  doc.text(`- Execution Class: ${metadata.executionClass} per ${metadata.executionStandard}`, 20, curY + 23);
+  doc.text(`- Structural Bending Utilization: ${(structuralResults.bendingUtilization * 100).toFixed(1)}% (${structuralResults.overallStatus})`, 18, curY + 13, { maxWidth: 174 });
+  doc.text(`- Dynamic Lift Load: ${liftingResults.factoredDynamicLiftLoadKn.toFixed(1)} kN with ${liftingInputs.numberOfSlings || 2} slings (${liftingResults.overallLiftingStatus})`, 18, curY + 18, { maxWidth: 174 });
+  doc.text(`- Execution Class: ${metadata.executionClass} per ${metadata.executionStandard}`, 18, curY + 23, { maxWidth: 174 });
 
-  drawPdfFooter(doc, 1, 1);
+  applyPageFooters(doc);
 
   const safeName = (metadata.projectName || 'SolidWorks_Spec').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`${safeName}_SolidWorks_CAD_Spec.pdf`);
@@ -1192,10 +1259,16 @@ export async function exportSolidWorksPdf({
 export async function exportGuidePdf(metadata: ProjectMetadata): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
+  const guidePageCtx: PdfPageContext = {
+    metadata,
+    title: 'EN 1090 EXECUTION SPECIFICATION & PROJECT OVERVIEW',
+    subtitle: 'Consequence Class, Service Category & Production Category Matrix Determination',
+  };
+
   drawPdfHeader(
     doc,
-    'EN 1090 EXECUTION SPECIFICATION & PROJECT OVERVIEW',
-    'Consequence Class, Service Category & Production Category Matrix Determination',
+    guidePageCtx.title,
+    guidePageCtx.subtitle,
     metadata,
     1,
     1
@@ -1203,13 +1276,7 @@ export async function exportGuidePdf(metadata: ProjectMetadata): Promise<void> {
 
   let curY = 51;
 
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('1. EXECUTION CLASS (EXC) DETERMINATION MATRIX PER EN 1090-2', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '1. EXECUTION CLASS (EXC) DETERMINATION MATRIX PER EN 1090-2', guidePageCtx);
 
   curY = drawTable(
     doc,
@@ -1223,19 +1290,14 @@ export async function exportGuidePdf(metadata: ProjectMetadata): Promise<void> {
       ['Governing Fabrication Standard', `${metadata.executionStandard}`],
       ['Welding Coordinator Qualification', `${metadata.responsibleWeldingCoordinator}`],
       ['Factory Production Control (FPC)', `Cert #${metadata.fpcCertificateNumber} (Notified Body #${metadata.notifiedBodyNumber})`],
-    ]
+    ],
+    guidePageCtx
   );
 
   curY += 6;
 
   // Section 2: EN 1090-2 Execution Requirements by Class
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('2. MANDATORY EN 1090 FABRICATION REQUIREMENTS FOR ' + metadata.executionClass, 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '2. MANDATORY EN 1090 FABRICATION REQUIREMENTS FOR ' + metadata.executionClass, guidePageCtx);
 
   curY = drawTable(
     doc,
@@ -1248,10 +1310,11 @@ export async function exportGuidePdf(metadata: ProjectMetadata): Promise<void> {
       ['Non-Destructive Testing (NDT)', metadata.executionClass === 'EXC3' ? '100% Visual + 20% Ultrasonic/Magnetic Particle on butt welds' : '100% Visual + 10% supplementary NDT (VT + MT/UT)'],
       ['Surface Preparation', 'Sa 2.5 blast cleaning per ISO 8501-1 prior to protective coating'],
       ['CE / UKCA Marking Label', 'Affixed to each fabricated shipping mark with FPC certificate number'],
-    ]
+    ],
+    guidePageCtx
   );
 
-  drawPdfFooter(doc, 1, 1);
+  applyPageFooters(doc);
 
   const safeName = (metadata.projectName || 'Project').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`${safeName}_EN1090_Execution_Specification.pdf`);
@@ -1267,7 +1330,7 @@ export async function exportEurocodeLibraryPdf(): Promise<void> {
     projectName: 'Eurocode Reference Standards Guide',
     projectNumber: 'REF-EC3-1090',
     clientName: 'Structural Steel Engineering Community',
-    fabricatorName: 'EuroStruct 1090 Standards Reference',
+    fabricatorName: 'SYSPAL Standards Reference',
     responsibleWeldingCoordinator: 'Certified IWE / RWC',
     fpcCertificateNumber: 'EN-1090-CPR',
     notifiedBodyNumber: '0086',
@@ -1281,15 +1344,21 @@ export async function exportEurocodeLibraryPdf(): Promise<void> {
     intendedUse: 'Reference engineering formulas',
     signatoryName: 'Technical Committee',
     signatoryRole: 'Structural Standards Panel',
-    signatoryCompany: 'EuroStruct 1090',
+    signatoryCompany: 'SYSPAL Ltd',
     signatureDate: new Date().toISOString().split('T')[0],
     isDocumentSigned: false,
   };
 
+  const libPageCtx: PdfPageContext = {
+    metadata: dummyMeta,
+    title: 'EUROCODE 3 & EN 1090 ENGINEERING REFERENCE GUIDE',
+    subtitle: 'Certified Design Formulas, Partial Safety Factors & Lifting Regulations Compendium',
+  };
+
   drawPdfHeader(
     doc,
-    'EUROCODE 3 & EN 1090 ENGINEERING REFERENCE GUIDE',
-    'Certified Design Formulas, Partial Safety Factors & Lifting Regulations Compendium',
+    libPageCtx.title,
+    libPageCtx.subtitle,
     dummyMeta,
     1,
     1
@@ -1297,13 +1366,7 @@ export async function exportEurocodeLibraryPdf(): Promise<void> {
 
   let curY = 51;
 
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('1. CORE EUROCODE 3 FORMULAS (EN 1993-1-1)', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '1. CORE EUROCODE 3 FORMULAS (EN 1993-1-1)', libPageCtx);
 
   curY = drawTable(
     doc,
@@ -1318,18 +1381,13 @@ export async function exportEurocodeLibraryPdf(): Promise<void> {
       ['Partial Factor γ_M0', '1.00 (Cross-section yield resistance)'],
       ['Partial Factor γ_M1', '1.00 (Member buckling stability)'],
       ['Partial Factor γ_M2', '1.25 (Tension fracture & welded connection resistance)'],
-    ]
+    ],
+    libPageCtx
   );
 
   curY += 6;
 
-  doc.setFillColor(30, 41, 59);
-  doc.rect(14, curY, 182, 5.5, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('2. SAFE RIGGING & LIFTING REGULATIONS (EN 13155 & EN 13414)', 17, curY + 4);
-  curY += 5.5;
+  curY = drawSectionBar(doc, curY, '2. SAFE RIGGING & LIFTING REGULATIONS (EN 13155 & EN 13414)', libPageCtx);
 
   curY = drawTable(
     doc,
@@ -1341,10 +1399,11 @@ export async function exportEurocodeLibraryPdf(): Promise<void> {
       ['Sling Leg Tension', 'T_leg = W_dyn / (Effective_Legs · cos(θ)) · Hitch_Factor'],
       ['Pad-Eye Weld Verification', 'EN 1993-1-8 Directional Method: σ_eq = √(σ_perp² + 3·(τ_perp² + τ_par²)) ≤ f_u / (β_w · γ_M2)'],
       ['LOLER 1998 (UK Statutory)', 'Thorough examination required every 6 months for lifting accessories, 12 months for cranes'],
-    ]
+    ],
+    libPageCtx
   );
 
-  drawPdfFooter(doc, 1, 1);
+  applyPageFooters(doc);
 
   doc.save('Eurocode_EN1090_Reference_Guide.pdf');
 }
@@ -1468,12 +1527,12 @@ export async function exportCompleteDossierPdf({
   doc.text('CE & UKCA CONFORMITY AFFIXED LABEL DATA', 20, y2 + 8);
 
   doc.setFont('courier', 'bold');
-  doc.setFontSize(8.5);
-  doc.text(`CE / UKCA MARK: #${metadata.notifiedBodyNumber}`, 20, y2 + 16);
-  doc.text(`Fabricator: ${metadata.fabricatorName}`, 20, y2 + 22);
-  doc.text(`CPR Certificate No: ${metadata.fpcCertificateNumber}`, 20, y2 + 28);
-  doc.text(`Harmonised Standard: EN 1090-1:2009+A1:2011 · Execution Class: ${metadata.executionClass}`, 20, y2 + 34);
-  doc.text(`Component Mark: ${metadata.componentMark} · Steel Grade: ${structuralInputs.steelGrade}`, 20, y2 + 40);
+  doc.setFontSize(8);
+  doc.text(`CE / UKCA MARK: #${metadata.notifiedBodyNumber}`, 18, y2 + 16, { maxWidth: 174 });
+  doc.text(`Fabricator: ${metadata.fabricatorName}`, 18, y2 + 22, { maxWidth: 174 });
+  doc.text(`CPR Certificate No: ${metadata.fpcCertificateNumber}`, 18, y2 + 28, { maxWidth: 174 });
+  doc.text(`Harmonised Standard: EN 1090-1:2009+A1:2011 · Execution Class: ${metadata.executionClass}`, 18, y2 + 34, { maxWidth: 174 });
+  doc.text(`Component Mark: ${metadata.componentMark} · Steel Grade: ${structuralInputs.steelGrade}`, 18, y2 + 40, { maxWidth: 174 });
 
   drawPdfFooter(doc, 2, totalPages);
 
@@ -1503,7 +1562,7 @@ export async function exportCompleteDossierPdf({
     ['8. Surface Blast Cleaning & Paint Film (DFT)', 'ISO 8501-1 Sa 2.5 cleanliness; DFT measured to ISO 19840'],
   ]);
 
-  if (compliancePhoto && compliancePhoto.dataUrl) {
+  if (compliancePhoto && compliancePhoto.dataUrl && y3 + 58 <= 278) {
     y3 += 6;
     doc.setFillColor(30, 41, 59);
     doc.rect(14, y3, 182, 5.5, 'F');
@@ -1564,7 +1623,7 @@ export async function exportCompleteDossierPdf({
     ['SLS Deflection Check', `w_max = ${structuralResults.actualDeflectionMm.toFixed(2)} mm ≤ Limit ${structuralResults.allowableDeflectionMm.toFixed(2)} mm -> ${(structuralResults.deflectionUtilization*100).toFixed(1)}% [${structuralResults.isDeflectionPass ? 'PASS' : 'FAIL'}]`],
   ]);
 
-  if (structuralPhoto && structuralPhoto.dataUrl) {
+  if (structuralPhoto && structuralPhoto.dataUrl && y4 + 58 <= 278) {
     y4 += 5;
     doc.setFillColor(30, 41, 59);
     doc.rect(14, y4, 182, 5.5, 'F');
@@ -1620,7 +1679,7 @@ export async function exportCompleteDossierPdf({
     ['Lifting Status & LOLER Compliance', `${liftingResults.overallLiftingStatus} · Certified safe for lifting`],
   ]);
 
-  if (liftingPhoto && liftingPhoto.dataUrl) {
+  if (liftingPhoto && liftingPhoto.dataUrl && y5 + 58 <= 240) {
     y5 += 5;
     doc.setFillColor(30, 41, 59);
     doc.rect(14, y5, 182, 5.5, 'F');
@@ -1645,7 +1704,7 @@ export async function exportCompleteDossierPdf({
   }
 
   // Official RWC Authorization Block on Final Page
-  y5 = 246;
+  y5 = 244;
   doc.setFillColor(248, 250, 252);
   doc.rect(14, y5, 182, 36, 'F');
   doc.setDrawColor(203, 213, 225);
@@ -1654,14 +1713,14 @@ export async function exportCompleteDossierPdf({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('FINAL ENGINEERING CERTIFICATION & RWC APPROVAL', 18, y5 + 7);
+  doc.text('FINAL ENGINEERING CERTIFICATION & RWC APPROVAL', 18, y5 + 7, { maxWidth: 174 });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Signatory: ${metadata.signatoryName || 'Responsible Welding Coordinator'} (${metadata.signatoryRole || 'RWC'})`, 18, y5 + 14);
-  doc.text(`Company: ${metadata.signatoryCompany || metadata.fabricatorName} · Registration: ${metadata.signatoryRegistrationNo || 'Verified'}`, 18, y5 + 20);
-  doc.text(`Approval Date: ${metadata.signatureDate || metadata.declarationDate}`, 18, y5 + 26);
+  doc.text(`Signatory: ${metadata.signatoryName || 'Responsible Welding Coordinator'} (${metadata.signatoryRole || 'RWC'})`, 18, y5 + 14, { maxWidth: 102 });
+  doc.text(`Company: ${metadata.signatoryCompany || metadata.fabricatorName} · Reg: ${metadata.signatoryRegistrationNo || 'Verified'}`, 18, y5 + 20, { maxWidth: 102 });
+  doc.text(`Approval Date: ${metadata.signatureDate || metadata.declarationDate}`, 18, y5 + 26, { maxWidth: 102 });
 
   if (metadata.isDocumentSigned && metadata.signatureDataUrl) {
     doc.addImage(metadata.signatureDataUrl, 'PNG', 125, y5 + 4, 55, 22);
@@ -1678,14 +1737,14 @@ export async function exportCompleteDossierPdf({
     doc.text('Authorized Signature & Stamp', 155, y5 + 28, { align: 'center' });
   }
 
-  drawPdfFooter(doc, 5, totalPages);
+  applyPageFooters(doc);
 
   const safeName = (metadata.projectName || 'EN1090_Master_Dossier').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`${safeName}_Complete_Compliance_Dossier.pdf`);
 }
 
 // ============================================================================
-// 7. EXPORT 3D 4-POST ACCESS PLATFORM & STAIRWAY REPORT PDF
+// 7. EXPORT 3D MULTI-STORY ACCESS PLATFORM & STAIRWAY REPORT PDF
 // ============================================================================
 export async function exportPlatform3DPdf(params: {
   inputs: AccessPlatform3DInputs;
@@ -1696,37 +1755,47 @@ export async function exportPlatform3DPdf(params: {
   const { inputs, results, customSections, metadata } = params;
   const allSections = [...STANDARD_SECTIONS, ...customSections];
   const beamSec = allSections.find((s) => s.id === inputs.perimeterBeamSectionId) || STANDARD_SECTIONS[4];
-  const colSec = allSections.find((s) => s.id === inputs.columnSectionId) || STANDARD_SECTIONS[7];
-  const gradeInfo = STEEL_GRADES[inputs.steelGrade] || STEEL_GRADES.S355;
+  const colSec = resolveHollowBoxSection(allSections, inputs.columnSectionId, inputs.verticalSupportSpec);
+
+  const storiesLabel = results.storiesCount > 1 ? `${results.storiesCount}-STORY ` : '';
+  const reportTitle = `3D ${storiesLabel}${results.legsCount}-LEG ACCESS PLATFORM & STAIRWAY REPORT`;
+  const reportSubtitle = 'Eurocode 3 (EN 1993-1-1 / -1-4) & EN ISO 14122-2 / -3 Verification';
+  const p3dCtx: PdfPageContext = {
+    metadata,
+    title: reportTitle,
+    subtitle: reportSubtitle,
+  };
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  drawPdfHeader(
-    doc,
-    '3D 4-POST ACCESS PLATFORM & STAIRWAY REPORT',
-    'Eurocode 3 (EN 1993-1-1 / -1-4) & EN ISO 14122-2 / -3 Verification',
-    metadata,
-    1,
-    1
-  );
+  drawPdfHeader(doc, reportTitle, reportSubtitle, metadata, 1, 1);
 
   let y = 51;
   const isPass = results.overallPlatformStatus === 'PASS';
   doc.setFillColor(isPass ? 236 : 254, isPass ? 253 : 242, isPass ? 245 : 242);
-  doc.roundedRect(14, y, 182, 12, 1.5, 1.5, 'F');
+  doc.roundedRect(14, y, 182, 14, 1.5, 1.5, 'F');
   doc.setDrawColor(isPass ? 16 : 239, isPass ? 185 : 68, isPass ? 129 : 68);
   doc.setLineWidth(0.5);
-  doc.roundedRect(14, y, 182, 12, 1.5, 1.5, 'S');
+  doc.roundedRect(14, y, 182, 14, 1.5, 1.5, 'S');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.setTextColor(isPass ? 4 : 185, isPass ? 120 : 28, isPass ? 87 : 28);
   doc.text(
     isPass
-      ? 'CERTIFIED PASS: 4-POST ACCESS PLATFORM MEETS ALL EUROCODE 3 & ISO 14122 CHECKS'
-      : 'WARNING — FAIL: ACCESS PLATFORM EXCEEDS ONE OR MORE DESIGN LIMITS',
+      ? `CERTIFIED PASS: ${results.storiesCount}-STORY ${results.legsCount}-LEG PLATFORM MEETS ALL EUROCODE 3 & ISO 14122 CHECKS`
+      : `WARNING — FAIL: ${results.storiesCount}-STORY PLATFORM EXCEEDS ONE OR MORE DESIGN LIMITS`,
     18,
-    y + 7.5
+    y + 5.8,
+    { maxWidth: 174 }
   );
-  y += 16;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.text(
+    `Height: ${results.totalPlatformHeightMeters.toFixed(2)}m (${results.storiesCount} tier${results.storiesCount > 1 ? 's' : ''}) | Net Walkable: ${results.totalWalkableAreaM2} m2 | Governing: ${results.governingBeamSide}`,
+    18,
+    y + 11.2,
+    { maxWidth: 174 }
+  );
+  y += 17.5;
 
   const stairLabel =
     inputs.stairPlacement === 'front_side'
@@ -1741,36 +1810,144 @@ export async function exportPlatform3DPdf(params: {
     ? ` + ${results.effectiveLandingDepthMeters.toFixed(1)}m Landing (${inputs.landingSupportType === 'two_support_legs' ? '2 Legs' : 'Cantilever'})`
     : '';
 
-  const remoteSummary =
-    inputs.remoteMass.enabled && inputs.remoteMass.massKg > 0
-      ? `${inputs.remoteMass.massKg} kg (${inputs.remoteMass.loadCategory === 'dead_gk' ? 'Gk' : 'Qk'}) @ X=${inputs.remoteMass.positionXMeters.toFixed(1)}m, Z=${inputs.remoteMass.positionZMeters.toFixed(1)}m`
-      : 'None active';
+  const remoteMassList =
+    inputs.remoteMasses !== undefined
+      ? inputs.remoteMasses
+      : inputs.remoteMass
+      ? [inputs.remoteMass]
+      : [];
+  const activeRemoteMasses = remoteMassList.filter((m) => m && m.enabled && m.massKg > 0);
+  const remoteRows: [string, string][] =
+    activeRemoteMasses.length === 0
+      ? [['Remote Masses on Platform', 'None active (0 kg)']]
+      : [
+          ['Remote Masses Summary', `${activeRemoteMasses.length} active unit(s) · ${results.remoteMassKg} kg total eccentric payload`],
+          ...activeRemoteMasses.map((m, i): [string, string] => {
+            const st = Math.max(1, Math.min(results.storiesCount, Math.round(m.storyLevel || 1)));
+            const storyTag = results.storiesCount > 1 ? ` · Story ${st}` : '';
+            return [
+              `Remote Mass #${i + 1} (${m.label || 'Skid'})`,
+              `${m.massKg} kg (${m.loadCategory === 'dead_gk' ? 'Gk' : 'Qk'}) @ X=${m.positionXMeters.toFixed(1)}m, Z=${m.positionZMeters.toFixed(1)}m${storyTag} [${m.footprintXMeters}m × ${m.footprintZMeters}m]`,
+            ];
+          }),
+        ];
 
-  y = drawTable(doc, y, ['3D Platform Parameter', 'Specification & Value'], [
-    ['Platform Envelope (Lx × Dz × Hy)', `${inputs.platformLengthMeters.toFixed(2)}m × ${inputs.platformDepthMeters.toFixed(2)}m × ${inputs.platformHeightMeters.toFixed(2)}m (${results.platformAreaM2} m2)`],
-    ['Support Legs & Profiles', `${results.legsCount} Legs (${results.baysAlongLength} bays, L_eff=${results.effectiveBeamSpanMeters}m) | Beam: ${beamSec.designation} | Leg: ${colSec.designation}`],
-    ['Material Specification', `${results.materialDisplayName} (fy=${results.yieldStrengthFy} MPa, E=${(results.youngsModulusE / 1000).toFixed(0)} GPa, gM0=${results.gammaM0.toFixed(2)})`],
-    ['Dead Weight Breakdown', `Total ${results.totalDeadMassKg} kg (Frame ${results.steelFrameMassKg} + Deck/Rail ${results.deckAndHandrailMassKg} + Stair/Land ${(results.stairAssemblyMassKg + results.landingMassKg).toFixed(0)})`],
-    ['Personnel & Extra Live Load', `${inputs.numberOfPeople} people (${results.personnelLiveMassKg} kg) + ${inputs.extraUniformLiveLoadKnPerM2} kN/m2 extra`],
-    ['Remote Mass on Platform', `${remoteSummary}`],
-    ['Remote Mass Footprint & Tag', inputs.remoteMass.enabled ? `${inputs.remoteMass.label || 'Remote Mass'} (${inputs.remoteMass.footprintXMeters}m × ${inputs.remoteMass.footprintZMeters}m)` : 'N/A'],
-    ['Access Stairway & Landing', `${stairLabel} (${inputs.stairEdgeAlignment})${landingNote} | ${results.stairNumberOfSteps} steps`],
-  ]);
+  const resolvedCutouts = results.resolvedCutouts || [];
+  const cutoutSummary =
+    resolvedCutouts.length > 0
+      ? resolvedCutouts
+          .map((c) => {
+            const dims = c.shape === 'circular' ? `Dia ${(c.radius * 2).toFixed(2)}m` : `${(c.openX2 - c.openX1).toFixed(2)}m × ${(c.openZ2 - c.openZ1).toFixed(2)}m`;
+            const layersTag = c.breachedStories.length === results.storiesCount ? 'All Layers' : `Layer ${c.breachedStories.join(', ')}`;
+            return `${c.label || 'Cutout'} (${dims}, Silo H=${c.equipmentHeightMeters.toFixed(2)}m, ${layersTag} @ X=${c.cx.toFixed(1)}m, Z=${c.cz.toFixed(1)}m)`;
+          })
+          .join(' | ') +
+        ` — Peak -${results.cutoutAreaM2} m2/tier, +${results.cutoutSupportLegsCount} leg(s)${results.omittedPerimeterLegsCount > 0 ? ` (-${results.omittedPerimeterLegsCount} omitted)` : ''}, Net Total ${results.totalWalkableAreaM2} m2`
+      : `None (Solid deck ${results.platformAreaM2} m2/tier, ${results.totalWalkableAreaM2} m2 total)`;
+
+  const zPositions = results.resolvedZSupportPositionsMeters ?? [];
+  const xPositions = results.resolvedXSupportPositionsMeters ?? [];
+  const zUtil = results.zSupportUtilization ?? 0;
+  const xUtil = results.xSupportUtilization ?? 0;
+
+  const zCrossSummary =
+    zPositions.length > 0
+      ? `Z-Supports (across Z @ X=[${zPositions.map((p) => p.toFixed(2) + 'm').join(', ')}]): ${results.zSupportSectionSummary || ''}`
+      : 'Z-Supports: Off';
+  const xCrossSummary =
+    xPositions.length > 0
+      ? `X-Supports (along X @ Z=[${xPositions.map((p) => p.toFixed(2) + 'm').join(', ')}]): ${results.xSupportSectionSummary || ''}`
+      : 'X-Supports: Off';
+
+  y = drawSectionBar(doc, y, '1. 3D PLATFORM SPECIFICATION & CONFIGURATION', p3dCtx);
+
+  y = drawTable(
+    doc,
+    y,
+    ['3D Platform Parameter', 'Specification & Value'],
+    [
+      ['Platform Envelope (Lx × Dz × Story Hy)', `${inputs.platformLengthMeters.toFixed(2)}m × ${inputs.platformDepthMeters.toFixed(2)}m × ${inputs.platformHeightMeters.toFixed(2)}m per story`],
+      ['Stories & Total Elevation', `${results.storiesCount} Story/Level(s) -> Total Top Height = ${results.totalPlatformHeightMeters.toFixed(2)}m`],
+      ['Platform Cutouts / Silo Wraps', cutoutSummary],
+      ['Support Legs & Profiles', `${results.legsCount} Legs (${results.baysAlongLength} bays, L_eff=${results.effectiveBeamSpanMeters}m) | Beam: ${beamSec.designation} | Vertical Leg: ${colSec.designation}`],
+      ['Deck Cross Supports (X & Z)', `${zCrossSummary} | ${xCrossSummary}`],
+      ['Material Specification', `${results.materialDisplayName} (fy=${results.yieldStrengthFy} MPa, E=${(results.youngsModulusE / 1000).toFixed(0)} GPa, gM0=${results.gammaM0.toFixed(2)})`],
+      ['Dead Weight Breakdown (All Stories)', `Total ${results.totalDeadMassKg} kg (Frame ${results.steelFrameMassKg} + Deck/Rail ${results.deckAndHandrailMassKg} + Stair/Land ${(results.stairAssemblyMassKg + results.landingMassKg).toFixed(0)})`],
+      ['Personnel & Extra Live Load', `${inputs.numberOfPeople} people/tier (${results.personnelLiveMassKg} kg total) + ${inputs.extraUniformLiveLoadKnPerM2} kN/m2 extra`],
+      ...remoteRows,
+      ...(results.modularSplitResult?.enabled &&
+      (results.modularSplitResult.spliceCountX > 0 || results.modularSplitResult.spliceCountZ > 0)
+        ? [
+            [
+              'Modular Section Splits',
+              `${results.modularSplitResult.totalModules} Modules (${results.modularSplitResult.sectionsAlongX}x along X, ${results.modularSplitResult.sectionsAlongZ}x along Z) | ${results.modularSplitResult.totalFlangePairs} Bolted Flange Pairs (${results.modularSplitResult.totalSpliceBolts}x ${inputs.modularSplitConfig?.boltSize || 'M12'} ${inputs.modularSplitConfig?.boltGrade || 'A4-70'}) | +${results.modularSplitResult.spliceMassAdditionKg}kg`,
+            ] as [string, string],
+          ]
+        : []),
+      ['Access Stairway & Landing', `${stairLabel} (${inputs.stairEdgeAlignment})${landingNote} | ${results.stairNumberOfSteps} steps/story`],
+    ],
+    p3dCtx
+  );
 
   y += 4;
-  y = drawTable(doc, y, ['Eurocode 3 & ISO 14122 Check', 'Action vs Resistance & Status'], [
-    [`Beam Bending (${results.governingBeamSide})`, `MEd ${results.beamDesignMomentMedKnM} / McRd ${results.beamMomentResistanceMcRdKnM} kNm (${(results.beamBendingUtilization * 100).toFixed(1)}%)`],
-    [`Beam LTB Buckling (${results.governingBeamSide})`, `MEd ${results.beamDesignMomentMedKnM} / MbRd ${results.beamBucklingResistanceMbRdKnM} kNm (${(results.beamBucklingUtilization * 100).toFixed(1)}%)`],
-    [`Beam Shear (${results.governingBeamSide})`, `VEd ${results.beamDesignShearVedKn} / VcRd ${results.beamShearResistanceVcRdKn} kN (${(results.beamShearUtilization * 100).toFixed(1)}%)`],
-    ['Beam Deflection (SLS)', `${results.beamDeflectionMm} mm / ${results.beamAllowableDeflectionMm} mm (L/${inputs.deflectionLimitRatio}) [${results.beamDeflectionUtilization <= 1 ? 'PASS' : 'FAIL'}]`],
-    [`${results.legsCount} Support Columns (Cl. 6.3.3)`, `NEd ${results.maxColumnAxialNedKn} / NbRd ${results.columnBucklingResistanceNbRdKn} kN (${(results.columnCombinedUtilization * 100).toFixed(1)}%) [${results.isColumnPass ? 'PASS' : 'FAIL'}]`],
-    ['Corner Base Reactions (ULS)', `FL=${results.reactionFLKn} FR=${results.reactionFRKn} RL=${results.reactionRLKn} RR=${results.reactionRRKn} kN`],
-    ['Peak Leg Foot & Stair Foot', `Max Leg ${results.maxCornerReactionKg}kg / ${inputs.cornerCapacityKg}kg limit | Stair Foot ${results.stairFootReactionKn}kN [${results.isBaseOrCastorPass ? 'PASS' : 'FAIL'}]`],
-    ['Stair Step Geometry (14122-3)', `R=${results.stairStepRiseMm}mm G=${results.stairStepGoingMm}mm (2R+G=${(2 * results.stairStepRiseMm + results.stairStepGoingMm).toFixed(0)}mm) [${results.isStairGeometryCompliant ? 'PASS' : 'FAIL'}]`],
-    ['3D Overturning Stability (EQU)', `FoS = ${results.overturningSafetyFactor.toFixed(2)}x (Rest ${results.restoringMomentKnM} / OT ${results.overturningMomentKnM}) [${results.isStabilityPass ? 'PASS' : 'FAIL'}]`],
-  ]);
+  y = drawSectionBar(doc, y, '2. EUROCODE 3 & EN ISO 14122 DESIGN VERIFICATION', p3dCtx);
 
-  drawPdfFooter(doc, 1, 1);
+  y = drawTable(
+    doc,
+    y,
+    ['Eurocode 3 & ISO 14122 Check', 'Action vs Resistance & Status'],
+    [
+      [`Beam Bending (${results.governingBeamSide})`, `MEd ${results.beamDesignMomentMedKnM} / McRd ${results.beamMomentResistanceMcRdKnM} kNm (${(results.beamBendingUtilization * 100).toFixed(1)}%)`],
+      [`Beam LTB Buckling (${results.governingBeamSide})`, `MEd ${results.beamDesignMomentMedKnM} / MbRd ${results.beamBucklingResistanceMbRdKnM} kNm (${(results.beamBucklingUtilization * 100).toFixed(1)}%)`],
+      [`Beam Shear (${results.governingBeamSide})`, `VEd ${results.beamDesignShearVedKn} / VcRd ${results.beamShearResistanceVcRdKn} kN (${(results.beamShearUtilization * 100).toFixed(1)}%)`],
+      ['Beam Deflection (SLS)', `${results.beamDeflectionMm} mm / ${results.beamAllowableDeflectionMm} mm (L/${inputs.deflectionLimitRatio}) [${results.beamDeflectionUtilization <= 1 ? 'PASS' : 'FAIL'}]`],
+      ...(zPositions.length > 0
+        ? [
+            [
+              `Z Cross Supports (${results.zSupportSectionSummary || ''})`,
+              `MEd ${results.zSupportMomentMedKnM ?? 0} / McRd ${results.zSupportMomentMcRdKnM ?? 0} kNm (${(zUtil * 100).toFixed(1)}%) [${zUtil <= 1 ? 'PASS' : 'FAIL'}]`,
+            ] as [string, string],
+          ]
+        : []),
+      ...(xPositions.length > 0
+        ? [
+            [
+              `X Cross Supports (${results.xSupportSectionSummary || ''})`,
+              `MEd ${results.xSupportMomentMedKnM ?? 0} / McRd ${results.xSupportMomentMcRdKnM ?? 0} kNm (${(xUtil * 100).toFixed(1)}%) [${xUtil <= 1 ? 'PASS' : 'FAIL'}]`,
+            ] as [string, string],
+          ]
+        : []),
+      [`${results.legsCount} Support Columns (Cl. 6.3.3)`, `NEd ${results.maxColumnAxialNedKn} / NbRd ${results.columnBucklingResistanceNbRdKn} kN (MEd ${results.columnMomentMedKnM} kNm, ${(results.columnCombinedUtilization * 100).toFixed(1)}%) [${results.isColumnPass ? 'PASS' : 'FAIL'}]`],
+      ['Corner Base Reactions (ULS)', `FL=${results.reactionFLKn} FR=${results.reactionFRKn} RL=${results.reactionRLKn} RR=${results.reactionRRKn} kN`],
+      ['Peak Leg Foot & Stair Foot', `Max Leg ${results.maxCornerReactionKg}kg / ${results.effectiveCornerCapacityKg}kg limit${results.calculatedBaseplateLoadKg ? ` (Calc: ${results.baseplateGoverningMode})` : ''} | Stair Foot ${results.stairFootReactionKn}kN [${results.isBaseOrCastorPass ? 'PASS' : 'FAIL'}]`],
+      ['Stair Step Geometry (14122-3)', `R=${results.stairStepRiseMm}mm G=${results.stairStepGoingMm}mm (2R+G=${(2 * results.stairStepRiseMm + results.stairStepGoingMm).toFixed(0)}mm) [${results.isStairGeometryCompliant ? 'PASS' : 'FAIL'}]`],
+      ['3D Overturning Stability (EQU)', `FoS = ${results.overturningSafetyFactor.toFixed(2)}x (Rest ${results.restoringMomentKnM} / OT ${results.overturningMomentKnM} kNm) [${results.isStabilityPass ? 'PASS' : 'FAIL'}]`],
+      ...(results.boltConnectionResults || []).map((bp): [string, string] => [
+        `Bolt Plate: ${bp.label}`,
+        `${bp.plateSizeSummary} ${bp.plateGradeLabel.split(' ')[0]} | ${bp.holeCount}x ${bp.defaultBoltSummary} | Util ${(bp.overallUtilization * 100).toFixed(1)}% (Min ${bp.recommendedBoltLabel}) [${bp.isPass ? 'PASS' : 'FAIL'}]`,
+      ]),
+      ...(results.modularSplitResult?.enabled &&
+      (results.modularSplitResult.spliceCountX > 0 || results.modularSplitResult.spliceCountZ > 0)
+        ? [
+            [
+              `Modular Flange Splices (${results.modularSplitResult.totalModules} Mod)`,
+              `MEd=${results.modularSplitResult.governingSpliceMomentKnM} kNm | Bolt ${(results.modularSplitResult.flangeBoltUtilization * 100).toFixed(0)}% / Plate ${(results.modularSplitResult.flangePlateUtilization * 100).toFixed(0)}% / Weld ${(results.modularSplitResult.flangeWeldUtilization * 100).toFixed(0)}% [${results.modularSplitResult.isSplicePass ? 'PASS' : 'FAIL'}]`,
+            ] as [string, string],
+          ]
+        : []),
+      ...((results.weldHeatNodes || []).length > 0
+        ? [
+            [
+              'Weld Heat Map Peak Stress',
+              `Peak ${((results.maxWeldUtilization ?? 0) * 100).toFixed(1)}% (${results.criticalWeldLabel || 'Frame'}) | Mean ${((results.avgWeldUtilization ?? 0) * 100).toFixed(1)}% | fvw,d=${results.weldResistanceMpa ?? 0} MPa [${results.isWeldPass !== false ? 'PASS' : 'FAIL'}]`,
+            ] as [string, string],
+          ]
+        : []),
+    ],
+    p3dCtx
+  );
+
+  applyPageFooters(doc);
   const safeName = (metadata?.componentMark || '3D_Access_Platform').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`${safeName}_3D_Access_Platform_Report.pdf`);
 }

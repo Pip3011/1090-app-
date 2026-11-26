@@ -111,16 +111,16 @@ export const SolidWorksIntegration: React.FC<SolidWorksIntegrationProps> = ({
             <button
               type="button"
               onClick={() => exportSolidWorksPdf({ structuralInputs, liftingInputs, metadata, structuralResults, liftingResults, customSections })}
-              className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-charcoal hover:bg-zinc-900 rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
               title="Export complete SolidWorks equations, parametric model dimensions, and FEA guide to PDF"
             >
-              <FileDown className="w-3.5 h-3.5 text-indigo-300" />
+              <FileDown className="w-3.5 h-3.5 text-rose-400" />
               <span>Export SolidWorks PDF</span>
             </button>
             <button
               type="button"
               onClick={() => handleDownload('macro')}
-              className="px-3.5 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs"
+              className="px-3.5 py-2 text-xs font-bold text-white bg-syspal-red hover:bg-syspal-red-hover rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download .BAS Macro</span>
@@ -148,7 +148,7 @@ export const SolidWorksIntegration: React.FC<SolidWorksIntegrationProps> = ({
           </div>
           <div>
             <span className="text-slate-400 block text-[11px]">Rigging Method</span>
-            <span className="font-bold text-indigo-700 font-mono">
+            <span className="font-bold text-syspal-red font-mono">
               {liftingInputs.riggingMethod === 'crane_slings_only' ? 'Slings Only (Beam Wrap)' :
                liftingInputs.riggingMethod === 'forklift_slung' ? 'Forklift Truck Slung' : 'Welded Pad-Eyes'}
             </span>
@@ -321,9 +321,9 @@ export const SolidWorksIntegration: React.FC<SolidWorksIntegrationProps> = ({
         {/* TAB 3: FEA SIMULATION */}
         {activeSubTab === 'fea' && (
           <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-indigo-50/60 p-4 rounded-xl border border-indigo-100">
-              <div className="text-xs text-indigo-950 space-y-1">
-                <span className="font-bold text-indigo-900 block">SolidWorks Simulation (FEA) Load Definition:</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-syspal-tint p-4 rounded-xl border border-syspal-tint-border">
+              <div className="text-xs text-syspal-charcoal space-y-1">
+                <span className="font-bold text-syspal-charcoal block">SolidWorks Simulation (FEA) Load Definition:</span>
                 <p className="text-[11px] text-slate-600">
                   Ready-to-enter engineering values for setting up your Static FEA study in SolidWorks Simulation, verifying allowable Von Mises stresses against Eurocode 3.
                 </p>

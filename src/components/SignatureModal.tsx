@@ -112,7 +112,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.font = 'italic bold 32px Georgia, serif';
-        ctx.fillStyle = '#1e1b4b';
+        ctx.fillStyle = '#18181B';
         ctx.fillText(name || 'Signatory', 40, 70);
         ctx.font = '10px monospace';
         ctx.fillStyle = '#64748b';
@@ -177,8 +177,8 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. John Davies or Pip Shepherd"
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="e.g. Neil Biggs or Pip Shepherd"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-syspal-red"
                 />
               </div>
 
@@ -209,7 +209,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                   type="text"
                   value={company}
                   onChange={(e) => setCompany(e.target.value)}
-                  placeholder="e.g. EuroSteel Fabrication Works Ltd"
+                  placeholder="e.g. SYSPAL Ltd"
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900"
                 />
               </div>
@@ -295,7 +295,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
               </div>
             ) : (
               <div className="border border-slate-200 rounded-xl p-6 bg-slate-50 text-center space-y-2">
-                <div className="text-2xl font-serif italic text-indigo-950 tracking-wider">
+                <div className="text-2xl font-serif italic text-syspal-charcoal tracking-wider">
                   {name || 'Your Full Name'}
                 </div>
                 <div className="text-[11px] font-mono text-slate-500">
@@ -306,9 +306,9 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
           </div>
 
           {/* Legal Compliance Attestation */}
-          <div className="p-3 bg-indigo-50/70 border border-indigo-200/60 rounded-xl text-xs text-slate-700 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-indigo-950">
-              <FileCheck className="w-4 h-4 text-indigo-700" />
+          <div className="p-3 bg-syspal-tint border border-syspal-tint-border rounded-xl text-xs text-slate-700 space-y-1">
+            <div className="flex items-center gap-1.5 font-bold text-syspal-charcoal">
+              <FileCheck className="w-4 h-4 text-syspal-red" />
               <span>Legal Regulatory Attestation (CPR 305/2011 Annex III)</span>
             </div>
             <p className="text-[11px] leading-relaxed text-slate-600">
@@ -332,7 +332,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
             type="button"
             disabled={!name.trim()}
             onClick={handleApplySignature}
-            className="px-5 py-2 text-xs font-bold text-white bg-indigo-900 hover:bg-indigo-800 disabled:opacity-50 rounded-lg transition-colors shadow-xs inline-flex items-center gap-2"
+            className="px-5 py-2 text-xs font-bold text-white bg-syspal-red hover:bg-syspal-red-hover disabled:opacity-50 rounded-lg transition-colors shadow-xs inline-flex items-center gap-2"
           >
             <Check className="w-4 h-4" />
             <span>Apply Signature to All Documents</span>
