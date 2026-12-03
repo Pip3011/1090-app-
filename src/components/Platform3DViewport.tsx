@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { AccessPlatform3DInputs, AccessPlatform3DResults, ResolvedCutoutBox, SteelSection } from '../types';
+import { AccessPlatform3DInputs, AccessPlatform3DResults, MultiLevelStairStyle, ResolvedCutoutBox, StairPlacement, SteelSection } from '../types';
 import { STANDARD_SECTIONS, STEEL_GRADES } from '../data/steelSections';
-import { resolveHollowBoxSection } from '../utils/platform3dCalculations';
+import { resolveHollowBoxSection, resolveServedStories } from '../utils/platform3dCalculations';
 import { Eye, EyeOff, RotateCcw, Flame, MapPin, Crosshair, Tag } from 'lucide-react';
 import { NumericInput } from './NumericInput';
 import { getWeldMapColorHex, createWeldSymbolTagCanvas } from '../utils/weldMappingHelpers';
@@ -1018,34 +1018,165 @@ export const Platform3DViewport: React.FC<Platform3DViewportProps> = ({
       return THREE.MathUtils.clamp((Dz / 2 - wz) / Dz, 0, 1) * floorRise;
     };
 
-    // Helper for perimeter & cutout guardrails (supports sloped or flat elevations)
+    // Helper for perimeter, landing, stair & cutout guardrails (tubular stanchions + base collars + joint spheres)
     const hrH = Math.max(0.9, inputs.handrailHeightMeters || 1.1);
-    const addRailSegment3D = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => {
+    const railBaseCollarGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.014, 10);
+    const railJointSphereGeo = new THREE.SphereGeometry(0.025, 10, 8);
+    const addRailSegment3D = (
+      x1: number,
+      y1: number,
+      z1: number,
+      x2: number,
+      y2: number,
+      z2: number,
+      includeToe = true
+    ) => {
       const len = Math.hypot(x2 - x1, y2 - y1, z2 - z1);
-      if (len < 0.08) return;
+      if (len < 0.06) return;
       const postCount = Math.max(2, Math.ceil(len / 1.25) + 1);
       for (let p = 0; p < postCount; p++) {
         const t = p / (postCount - 1);
         const px = x1 + (x2 - x1) * t;
         const py = y1 + (y2 - y1) * t;
         const pz = z1 + (z2 - z1) * t;
-        addBar(new THREE.Vector3(px, py, pz), new THREE.Vector3(px, py + hrH, pz), 0.022, railYellowMat, true);
-      }
-      addBar(new THREE.Vector3(x1, y1 + hrH, z1), new THREE.Vector3(x2, y2 + hrH, z2), 0.024, railYellowMat, true);
-      addBar(new THREE.Vector3(x1, y1 + hrH * 0.5, z1), new THREE.Vector3(x2, y2 + hrH * 0.5, z2), 0.018, railYellowMat, true);
+        addBar(new THREE.Vector3(px, py, pz), new THREE.Vector3(px, py + hrH, pz), 0.021, railYellowMat, true);
 
-      const pToe1 = new THREE.Vector3(x1, y1 + 0.06, z1);
-      const pToe2 = new THREE.Vector3(x2, y2 + 0.06, z2);
-      const toeVec = new THREE.Vector3().subVectors(pToe2, pToe1);
-      const toeGeo = new THREE.BoxGeometry(len, 0.12, 0.015);
-      const toe = new THREE.Mesh(toeGeo, railYellowMat);
-      toe.position.copy(pToe1).addScaledVector(toeVec, 0.5);
-      toe.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), toeVec.clone().normalize());
-      platformGroup.add(toe);
+        const collar = new THREE.Mesh(railBaseCollarGeo, darkSteelMat);
+        collar.position.set(px, py + 0.007, pz);
+        platformGroup.add(collar);
+
+        if (p === 0 || p === postCount - 1) {
+          const topKnob = new THREE.Mesh(railJointSphereGeo, railYellowMat);
+          topKnob.position.set(px, py + hrH, pz);
+          platformGroup.add(topKnob);
+          const midKnob = new THREE.Mesh(railJointSphereGeo, railYellowMat);
+          midKnob.scale.setScalar(0.78);
+          midKnob.position.set(px, py + hrH * 0.5, pz);
+          platformGroup.add(midKnob);
+        }
+      }
+      addBar(new THREE.Vector3(x1, y1 + hrH, z1), new THREE.Vector3(x2, y2 + hrH, z2), 0.023, railYellowMat, true);
+      addBar(new THREE.Vector3(x1, y1 + hrH * 0.5, z1), new THREE.Vector3(x2, y2 + hrH * 0.5, z2), 0.017, railYellowMat, true);
+
+      if (includeToe && Math.abs(y2 - y1) < 0.15) {
+        const pToe1 = new THREE.Vector3(x1, y1 + 0.065, z1);
+        const pToe2 = new THREE.Vector3(x2, y2 + 0.065, z2);
+        const toeVec = new THREE.Vector3().subVectors(pToe2, pToe1);
+        const horizLen = toeVec.length();
+        if (horizLen > 0.05) {
+          const toeGeo = new THREE.BoxGeometry(horizLen, 0.11, 0.014);
+          const toe = new THREE.Mesh(toeGeo, railYellowMat);
+          toe.position.copy(pToe1).addScaledVector(toeVec, 0.5);
+          toe.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), toeVec.clone().normalize());
+          platformGroup.add(toe);
+        }
+      }
     };
 
-    const addRailSegmentAtY = (x1: number, z1: number, x2: number, z2: number, yBase: number) => {
-      addRailSegment3D(x1, yBase, z1, x2, yBase, z2);
+    const addRailSegmentAtY = (x1: number, z1: number, x2: number, z2: number, yBase: number, includeToe = true) => {
+      addRailSegment3D(x1, yBase, z1, x2, yBase, z2, includeToe);
+    };
+
+    const addTiltedStairStringer = (
+      botPt: THREE.Vector3,
+      topPt: THREE.Vector3,
+      depthM = 0.19,
+      thickM = 0.042,
+      mat: THREE.Material = darkSteelMat
+    ) => {
+      const dir = new THREE.Vector3().subVectors(topPt, botPt);
+      const len = dir.length();
+      if (len < 0.05) return;
+      const xAxis = dir.clone().normalize();
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      const zAxis = new THREE.Vector3().crossVectors(xAxis, worldUp).normalize();
+      if (zAxis.lengthSq() < 0.001) zAxis.set(0, 0, 1);
+      const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+      const rotMat = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+
+      const webMesh = new THREE.Mesh(new THREE.BoxGeometry(len, depthM, thickM), mat);
+      webMesh.position.copy(botPt).addScaledVector(dir, 0.5).addScaledVector(yAxis, -depthM * 0.15);
+      webMesh.quaternion.setFromRotationMatrix(rotMat);
+      webMesh.castShadow = true;
+      webMesh.receiveShadow = true;
+      platformGroup.add(webMesh);
+    };
+
+    const addStairFlight3D = (
+      startTopX: number,
+      startTopZ: number,
+      yTop: number,
+      botX: number,
+      botZ: number,
+      yBot: number,
+      flightWidth: number,
+      stepCount: number,
+      addGroundFootPad: boolean
+    ) => {
+      const dx = botX - startTopX;
+      const dz = botZ - startTopZ;
+      const runLen = Math.hypot(dx, dz) || 1;
+      const dirX = dx / runLen; // points downhill from top -> bottom
+      const dirZ = dz / runLen;
+      const perpX = -dirZ;
+      const perpZ = dirX;
+      const flightYaw = -Math.atan2(dirZ, dirX);
+
+      // Twin sloped steel stringer channels flanking the treads
+      [-flightWidth / 2, flightWidth / 2].forEach((offset) => {
+        const topPt = new THREE.Vector3(startTopX + perpX * offset, yTop - 0.03, startTopZ + perpZ * offset);
+        const botPt = new THREE.Vector3(botX + perpX * offset, yBot, botZ + perpZ * offset);
+        addTiltedStairStringer(botPt, topPt, 0.19, 0.042, darkSteelMat);
+
+        if (addGroundFootPad) {
+          const footPad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.18), darkSteelMat);
+          footPad.position.set(botPt.x, 0.015, botPt.z);
+          platformGroup.add(footPad);
+        }
+      });
+
+      // Individual inset treads with safety nosing lip
+      const treadDepth = Math.max(0.20, Math.min(0.32, (results.stairStepGoingMm / 1000) * 1.04));
+      const innerW = Math.max(0.3, flightWidth - 0.045);
+      const treadGeo = new THREE.BoxGeometry(treadDepth, 0.032, innerW);
+      const nosingGeo = new THREE.BoxGeometry(0.026, 0.012, innerW - 0.01);
+
+      for (let s = 1; s <= stepCount; s++) {
+        const frac = (s - 0.5) / stepCount;
+        const tx = startTopX + dirX * runLen * frac;
+        const tz = startTopZ + dirZ * runLen * frac;
+        const ty = yBot + (yTop - yBot) * (1 - frac);
+        const tread = new THREE.Mesh(treadGeo, deckMat);
+        tread.position.set(tx, ty, tz);
+        tread.rotation.y = flightYaw;
+        tread.castShadow = true;
+        tread.receiveShadow = true;
+        platformGroup.add(tread);
+
+        const nosing = new THREE.Mesh(nosingGeo, railYellowMat);
+        nosing.position.set(
+          tx + dirX * (treadDepth * 0.5 - 0.014),
+          ty + 0.018,
+          tz + dirZ * (treadDepth * 0.5 - 0.014)
+        );
+        nosing.rotation.y = flightYaw;
+        platformGroup.add(nosing);
+      }
+
+      // Inclined stair handrails & knee-rails with end stanchions + elbow spheres
+      if (inputs.includeHandrails) {
+        [-flightWidth / 2, flightWidth / 2].forEach((offset) => {
+          addRailSegment3D(
+            botX + perpX * offset,
+            yBot,
+            botZ + perpZ * offset,
+            startTopX + perpX * offset,
+            yTop,
+            startTopZ + perpZ * offset,
+            false
+          );
+        });
+      }
     };
 
     const addCircularCutoutRailsAtY = (cx: number, cz: number, r: number, yBase: number) => {
@@ -1134,7 +1265,83 @@ export const Platform3DViewport: React.FC<Platform3DViewportProps> = ({
     const gateCenterX = gateBaseX + uDirX * edgeOffset;
     const gateCenterZ = gateBaseZ + uDirZ * edgeOffset;
 
-    // 2. Build Multi-Story Platform Levels (Beams, Dual X/Z Supports, Stringers, Angled Tread Plate Decks, Multi-Cutouts, Stairs & Landings)
+    // Resolve served stories & unified multi-level stair routing before story deck loop
+    const servedStories = resolveServedStories(storiesCount, inputs.stairServedStories);
+    const stairMaxServedStory = Math.max(...servedStories);
+    const activeMultiStairStyle: MultiLevelStairStyle =
+      stairMaxServedStory > 1 ? inputs.stairMultiLevelMode || 'wrap_around' : 'straight_continuous';
+    const wrapDir = inputs.stairWrapDirection || 'ccw';
+    const railHalfX = halfDeckX - 0.03;
+    const railHalfZ = halfDeckZ - 0.03;
+    const storyDeckGates: Record<number, { side: StairPlacement; gMin: number; gMax: number }[]> = {};
+    const addDeckGate = (sNum: number, side: StairPlacement, uA: number, uB: number) => {
+      if (!servedStories.includes(sNum)) return;
+      const gMin = Math.min(uA, uB);
+      const gMax = Math.max(uA, uB);
+      if (gMax - gMin < 0.25) return;
+      if (!storyDeckGates[sNum]) storyDeckGates[sNum] = [];
+      storyDeckGates[sNum].push({ side, gMin, gMax });
+    };
+
+    // Helper to draw a supported exterior steel landing box + columns + baseplates
+    const addLandingSupportColumn = (lx: number, lz: number, topBeamY: number) => {
+      const colH = Math.max(0.15, topBeamY - baseOffsetY);
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.09, colH, 0.09), colMat);
+      col.position.set(lx, baseOffsetY + colH / 2, lz);
+      col.castShadow = true;
+      col.receiveShadow = true;
+      platformGroup.add(col);
+      if (inputs.baseSupportType === 'heavy_duty_castors') {
+        const w = new THREE.Mesh(wheelGeo, darkSteelMat);
+        w.position.set(lx, 0.095, lz);
+        platformGroup.add(w);
+        const f = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.11), railYellowMat);
+        f.position.set(lx, 0.15, lz);
+        platformGroup.add(f);
+      } else {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.03, 0.20), darkSteelMat);
+        p.position.set(lx, 0.015, lz);
+        platformGroup.add(p);
+      }
+    };
+
+    const addRectSteelLanding = (
+      xMin: number,
+      xMax: number,
+      zMin: number,
+      zMax: number,
+      deckTopY: number
+    ) => {
+      const sizeX = Math.max(0.15, xMax - xMin);
+      const sizeZ = Math.max(0.15, zMax - zMin);
+      const cx = (xMin + xMax) / 2;
+      const cz = (zMin + zMax) / 2;
+      const beamTopY = deckTopY - deckThickness;
+      const lDeck = new THREE.Mesh(new THREE.BoxGeometry(sizeX, deckThickness, sizeZ), deckMat);
+      lDeck.position.set(cx, beamTopY + deckThickness / 2, cz);
+      lDeck.castShadow = true;
+      lDeck.receiveShadow = true;
+      platformGroup.add(lDeck);
+
+      const subH = Math.min(beamD * 0.68, 0.16);
+      const subY = beamTopY - subH / 2;
+      const ix1 = xMin + 0.035;
+      const ix2 = xMax - 0.035;
+      const iz1 = zMin + 0.035;
+      const iz2 = zMax - 0.035;
+      addBar(new THREE.Vector3(ix1, subY, iz1), new THREE.Vector3(ix2, subY, iz1), subH * 0.48, darkSteelMat, false);
+      addBar(new THREE.Vector3(ix1, subY, iz2), new THREE.Vector3(ix2, subY, iz2), subH * 0.48, darkSteelMat, false);
+      addBar(new THREE.Vector3(ix1, subY, iz1), new THREE.Vector3(ix1, subY, iz2), subH * 0.48, darkSteelMat, false);
+      addBar(new THREE.Vector3(ix2, subY, iz1), new THREE.Vector3(ix2, subY, iz2), subH * 0.48, darkSteelMat, false);
+      return { beamTopY };
+    };
+
+    // Pre-register deck gates when single-story OR multi-level staircase is active
+    if (stairMaxServedStory === 1) {
+      addDeckGate(1, inputs.stairPlacement, edgeOffset - gateSpan / 2, edgeOffset + gateSpan / 2);
+    }
+
+    // 2. Build Multi-Story Platform Levels (Beams, Dual X/Z Supports, Stringers, Angled Tread Plate Decks, Multi-Cutouts & Guardrails)
     for (let story = 1; story <= storiesCount; story++) {
       const storyBeamTopY = story * Hy;
       const storyBeamCenterY = storyBeamTopY - beamD / 2;
@@ -1662,298 +1869,721 @@ export const Platform3DViewport: React.FC<Platform3DViewportProps> = ({
         }
       });
 
-      // Top Landing Deck, Support Frame & Landing Guardrails for this story
-      if (hasLanding && landD > 0.1) {
-        const landCenterX = gateCenterX + nDirX * (landD / 2);
-        const landCenterZ = gateCenterZ + nDirZ * (landD / 2);
+      // Single-Story Staircase & Optional Top Landing (rendered cleanly on Story 1 when maxServedStory === 1)
+      if (stairMaxServedStory === 1 && story === 1) {
+        const railEdgeX = railHalfX;
+        const railEdgeZ = railHalfZ;
+        const deckEdgeAlignCoord = (side: StairPlacement) =>
+          side === 'front_side' ? railEdgeZ : side === 'rear_side' ? -railEdgeZ : side === 'left_end' ? -railEdgeX : railEdgeX;
+        const edgeRailLine = deckEdgeAlignCoord(inputs.stairPlacement);
 
-        const landSizeX = Math.abs(uDirX) > 0.5 ? landW : landD;
-        const landSizeZ = Math.abs(uDirZ) > 0.5 ? landW : landD;
-        const landDeck = new THREE.Mesh(
-          new THREE.BoxGeometry(landSizeX, deckThickness, landSizeZ),
-          deckMat
-        );
-        landDeck.position.set(landCenterX, attachBeamTopY + deckThickness / 2, landCenterZ);
-        landDeck.castShadow = true;
-        landDeck.receiveShadow = true;
-        platformGroup.add(landDeck);
+        if (hasLanding && landD > 0.1) {
+          const landCenterX = gateCenterX + nDirX * (landD / 2);
+          const landCenterZ = gateCenterZ + nDirZ * (landD / 2);
+          const landSizeX = Math.abs(uDirX) > 0.5 ? landW : landD;
+          const landSizeZ = Math.abs(uDirZ) > 0.5 ? landW : landD;
 
-        const subH = Math.min(beamD * 0.72, 0.18);
-        const subY = attachBeamTopY - subH / 2;
-        const outerX = gateCenterX + nDirX * (landD - 0.04);
-        const outerZ = gateCenterZ + nDirZ * (landD - 0.04);
+          const landDeck = new THREE.Mesh(
+            new THREE.BoxGeometry(landSizeX, deckThickness, landSizeZ),
+            deckMat
+          );
+          landDeck.position.set(landCenterX, attachBeamTopY + deckThickness / 2, landCenterZ);
+          landDeck.castShadow = true;
+          landDeck.receiveShadow = true;
+          platformGroup.add(landDeck);
 
-        [-landW / 2 + 0.04, landW / 2 - 0.04].forEach((uOff) => {
-          const pIn = new THREE.Vector3(gateCenterX + uDirX * uOff, subY, gateCenterZ + uDirZ * uOff);
-          const pOut = new THREE.Vector3(outerX + uDirX * uOff, subY, outerZ + uDirZ * uOff);
-          addBar(pIn, pOut, subH * 0.55, darkSteelMat, false);
-        });
-        addBar(
-          new THREE.Vector3(outerX + uDirX * (-landW / 2 + 0.04), subY, outerZ + uDirZ * (-landW / 2 + 0.04)),
-          new THREE.Vector3(outerX + uDirX * (landW / 2 - 0.04), subY, outerZ + uDirZ * (landW / 2 - 0.04)),
-          subH * 0.55,
-          darkSteelMat,
-          false
-        );
+          const subH = Math.min(beamD * 0.72, 0.18);
+          const subY = attachBeamTopY - subH / 2;
+          const outerX = gateCenterX + nDirX * (landD - 0.04);
+          const outerZ = gateCenterZ + nDirZ * (landD - 0.04);
 
-        if (flightDir !== 'straight' && landD > stairW + 0.12) {
-          const headerN = landD - stairW - 0.04;
-          const headerX = gateCenterX + nDirX * headerN;
-          const headerZ = gateCenterZ + nDirZ * headerN;
+          [-landW / 2 + 0.04, landW / 2 - 0.04].forEach((uOff) => {
+            const pIn = new THREE.Vector3(gateCenterX + uDirX * uOff, subY, gateCenterZ + uDirZ * uOff);
+            const pOut = new THREE.Vector3(outerX + uDirX * uOff, subY, outerZ + uDirZ * uOff);
+            addBar(pIn, pOut, subH * 0.52, darkSteelMat, false);
+          });
           addBar(
-            new THREE.Vector3(headerX + uDirX * (-landW / 2 + 0.04), subY, headerZ + uDirZ * (-landW / 2 + 0.04)),
-            new THREE.Vector3(headerX + uDirX * (landW / 2 - 0.04), subY, headerZ + uDirZ * (landW / 2 - 0.04)),
-            subH * 0.5,
+            new THREE.Vector3(outerX + uDirX * (-landW / 2 + 0.04), subY, outerZ + uDirZ * (-landW / 2 + 0.04)),
+            new THREE.Vector3(outerX + uDirX * (landW / 2 - 0.04), subY, outerZ + uDirZ * (landW / 2 - 0.04)),
+            subH * 0.52,
             darkSteelMat,
             false
           );
-        }
 
-        // Draw landing columns once at full top height on story === 1
-        // When 90° turned, shift the stair-exit side leg behind the inner stair stringer so it never clashes with the stairs
-        if (inputs.landingSupportType === 'two_support_legs' && story === 1) {
-          const landColHeight = totalHeightY + attachEdgeDeltaY - baseOffsetY;
-          [-landW / 2 + 0.06, landW / 2 - 0.06].forEach((uOff) => {
-            const isExitSide =
-              (flightDir === 'turn_neg' && uOff < 0) ||
-              (flightDir === 'turn_pos' && uOff > 0);
-            const legDistN = isExitSide
-              ? Math.max(0.24, landD - stairW - 0.16)
-              : Math.max(0.24, landD - 0.06);
-            const legX = gateCenterX + nDirX * legDistN + uDirX * uOff;
-            const legZ = gateCenterZ + nDirZ * legDistN + uDirZ * uOff;
-            const legCol = new THREE.Mesh(
-              new THREE.BoxGeometry(0.10, landColHeight, 0.10),
-              colMat
-            );
-            legCol.position.set(legX, baseOffsetY + landColHeight / 2, legZ);
-            legCol.castShadow = true;
-            legCol.receiveShadow = true;
-            platformGroup.add(legCol);
-
-            // Diagonal steel knee brace supporting the outer corner past the setback leg
-            if (isExitSide && landD - 0.06 - legDistN > 0.25) {
-              const braceStart = new THREE.Vector3(
-                legX,
-                Math.max(baseOffsetY + 0.35, attachBeamTopY - Math.min(0.65, Hy * 0.4)),
-                legZ
-              );
-              const braceEnd = new THREE.Vector3(
-                outerX + uDirX * uOff,
-                subY,
-                outerZ + uDirZ * uOff
-              );
-              addBar(braceStart, braceEnd, 0.06, darkSteelMat, false);
-            }
-
-            if (inputs.baseSupportType === 'heavy_duty_castors') {
-              const w = new THREE.Mesh(wheelGeo, darkSteelMat);
-              w.position.set(legX, 0.095, legZ);
-              platformGroup.add(w);
-              const f = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.11), railYellowMat);
-              f.position.set(legX, 0.15, legZ);
-              platformGroup.add(f);
-            } else {
-              const p = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.22), darkSteelMat);
-              p.position.set(legX, 0.015, legZ);
-              platformGroup.add(p);
-            }
-
-            if (showVectors && results.landingLegReactionKn > 0) {
-              const legArrow = new THREE.ArrowHelper(
-                new THREE.Vector3(0, 1, 0),
-                new THREE.Vector3(legX, 0.02, legZ),
-                0.42,
-                0x10b981,
-                0.14,
-                0.08
-              );
-              platformGroup.add(legArrow);
-            }
-          });
-        } else if (inputs.landingSupportType === 'cantilever_brackets') {
-          const braceDrop = Math.min(Hy * 0.55, landD * 0.85);
-          [-landW / 2 + 0.05, landW / 2 - 0.05].forEach((uOff) => {
-            const pOuter = new THREE.Vector3(outerX + uDirX * uOff, subY, outerZ + uDirZ * uOff);
-            const pInner = new THREE.Vector3(
-              gateCenterX + uDirX * uOff,
-              attachBeamTopY - braceDrop,
-              gateCenterZ + uDirZ * uOff
-            );
-            addBar(pInner, pOuter, 0.06, darkSteelMat, false);
-          });
-        }
-
-        if (inputs.includeHandrails) {
-          const innerU1 = gateCenterX + uDirX * (-landW / 2 + 0.03) + nDirX * 0.02;
-          const innerZ1 = gateCenterZ + uDirZ * (-landW / 2 + 0.03) + nDirZ * 0.02;
-          const innerU2 = gateCenterX + uDirX * (landW / 2 - 0.03) + nDirX * 0.02;
-          const innerZ2 = gateCenterZ + uDirZ * (landW / 2 - 0.03) + nDirZ * 0.02;
-
-          const outU1 = gateCenterX + uDirX * (-landW / 2 + 0.03) + nDirX * (landD - 0.03);
-          const outZ1 = gateCenterZ + uDirZ * (-landW / 2 + 0.03) + nDirZ * (landD - 0.03);
-          const outU2 = gateCenterX + uDirX * (landW / 2 - 0.03) + nDirX * (landD - 0.03);
-          const outZ2 = gateCenterZ + uDirZ * (landW / 2 - 0.03) + nDirZ * (landD - 0.03);
-
-          if (flightDir !== 'turn_neg') {
-            addRailSegmentAtY(innerU1, innerZ1, outU1, outZ1, storyDeckTopY);
-          } else if (landD > stairW + 0.12) {
-            const gapEnd = landD - stairW;
-            addRailSegmentAtY(
-              innerU1,
-              innerZ1,
-              gateCenterX + uDirX * (-landW / 2 + 0.03) + nDirX * gapEnd,
-              gateCenterZ + uDirZ * (-landW / 2 + 0.03) + nDirZ * gapEnd,
-              storyDeckTopY
+          if (flightDir !== 'straight' && landD > stairW + 0.12) {
+            const headerN = landD - stairW - 0.04;
+            const headerX = gateCenterX + nDirX * headerN;
+            const headerZ = gateCenterZ + nDirZ * headerN;
+            addBar(
+              new THREE.Vector3(headerX + uDirX * (-landW / 2 + 0.04), subY, headerZ + uDirZ * (-landW / 2 + 0.04)),
+              new THREE.Vector3(headerX + uDirX * (landW / 2 - 0.04), subY, headerZ + uDirZ * (landW / 2 - 0.04)),
+              subH * 0.48,
+              darkSteelMat,
+              false
             );
           }
 
-          if (flightDir !== 'turn_pos') {
-            addRailSegmentAtY(innerU2, innerZ2, outU2, outZ2, storyDeckTopY);
-          } else if (landD > stairW + 0.12) {
-            const gapEnd = landD - stairW;
-            addRailSegmentAtY(
-              innerU2,
-              innerZ2,
-              gateCenterX + uDirX * (landW / 2 - 0.03) + nDirX * gapEnd,
-              gateCenterZ + uDirZ * (landW / 2 - 0.03) + nDirZ * gapEnd,
-              storyDeckTopY
+          if (inputs.landingSupportType === 'two_support_legs') {
+            [-landW / 2 + 0.06, landW / 2 - 0.06].forEach((uOff) => {
+              const isExitSide =
+                (flightDir === 'turn_neg' && uOff < 0) ||
+                (flightDir === 'turn_pos' && uOff > 0);
+              const legDistN = isExitSide
+                ? Math.max(0.24, landD - stairW - 0.16)
+                : Math.max(0.24, landD - 0.06);
+              const legX = gateCenterX + nDirX * legDistN + uDirX * uOff;
+              const legZ = gateCenterZ + nDirZ * legDistN + uDirZ * uOff;
+              addLandingSupportColumn(legX, legZ, attachBeamTopY);
+
+              if (isExitSide && landD - 0.06 - legDistN > 0.25) {
+                const braceStart = new THREE.Vector3(
+                  legX,
+                  Math.max(baseOffsetY + 0.35, attachBeamTopY - Math.min(0.65, Hy * 0.4)),
+                  legZ
+                );
+                const braceEnd = new THREE.Vector3(
+                  outerX + uDirX * uOff,
+                  subY,
+                  outerZ + uDirZ * uOff
+                );
+                addBar(braceStart, braceEnd, 0.055, darkSteelMat, false);
+              }
+
+              if (showVectors && results.landingLegReactionKn > 0) {
+                const legArrow = new THREE.ArrowHelper(
+                  new THREE.Vector3(0, 1, 0),
+                  new THREE.Vector3(legX, 0.02, legZ),
+                  0.42,
+                  0x10b981,
+                  0.14,
+                  0.08
+                );
+                platformGroup.add(legArrow);
+              }
+            });
+          } else if (inputs.landingSupportType === 'cantilever_brackets') {
+            const braceDrop = Math.min(Hy * 0.55, landD * 0.85);
+            [-landW / 2 + 0.05, landW / 2 - 0.05].forEach((uOff) => {
+              const pOuter = new THREE.Vector3(outerX + uDirX * uOff, subY, outerZ + uDirZ * uOff);
+              const pInner = new THREE.Vector3(
+                gateCenterX + uDirX * uOff,
+                attachBeamTopY - braceDrop,
+                gateCenterZ + uDirZ * uOff
+              );
+              addBar(pInner, pOuter, 0.055, darkSteelMat, false);
+            });
+          }
+
+          // Landing guardrails connecting flush to platform gate stanchions at `edgeRailLine`
+          if (inputs.includeHandrails) {
+            const innerX1 = (Math.abs(uDirX) > 0.5 ? gateCenterX + uDirX * (-landW / 2) : edgeRailLine);
+            const innerZ1 = (Math.abs(uDirZ) > 0.5 ? gateCenterZ + uDirZ * (-landW / 2) : edgeRailLine);
+            const innerX2 = (Math.abs(uDirX) > 0.5 ? gateCenterX + uDirX * (landW / 2) : edgeRailLine);
+            const innerZ2 = (Math.abs(uDirZ) > 0.5 ? gateCenterZ + uDirZ * (landW / 2) : edgeRailLine);
+
+            const outU1 = gateCenterX + uDirX * (-landW / 2) + nDirX * (landD - 0.03);
+            const outZ1 = gateCenterZ + uDirZ * (-landW / 2) + nDirZ * (landD - 0.03);
+            const outU2 = gateCenterX + uDirX * (landW / 2) + nDirX * (landD - 0.03);
+            const outZ2 = gateCenterZ + uDirZ * (landW / 2) + nDirZ * (landD - 0.03);
+
+            if (flightDir !== 'turn_neg') {
+              addRailSegmentAtY(innerX1, innerZ1, outU1, outZ1, storyDeckTopY);
+            } else if (landD > stairW + 0.08) {
+              const gapEnd = landD - stairW;
+              addRailSegmentAtY(
+                innerX1,
+                innerZ1,
+                gateCenterX + uDirX * (-landW / 2) + nDirX * gapEnd,
+                gateCenterZ + uDirZ * (-landW / 2) + nDirZ * gapEnd,
+                storyDeckTopY
+              );
+            }
+
+            if (flightDir !== 'turn_pos') {
+              addRailSegmentAtY(innerX2, innerZ2, outU2, outZ2, storyDeckTopY);
+            } else if (landD > stairW + 0.08) {
+              const gapEnd = landD - stairW;
+              addRailSegmentAtY(
+                innerX2,
+                innerZ2,
+                gateCenterX + uDirX * (landW / 2) + nDirX * gapEnd,
+                gateCenterZ + uDirZ * (landW / 2) + nDirZ * gapEnd,
+                storyDeckTopY
+              );
+            }
+
+            if (flightDir !== 'straight') {
+              addRailSegmentAtY(outU1, outZ1, outU2, outZ2, storyDeckTopY);
+            } else if (landW > stairW + 0.08) {
+              const sideSpan = (landW - stairW) / 2;
+              addRailSegmentAtY(
+                outU1,
+                outZ1,
+                gateCenterX + uDirX * (-landW / 2 + sideSpan) + nDirX * (landD - 0.03),
+                gateCenterZ + uDirZ * (-landW / 2 + sideSpan) + nDirZ * (landD - 0.03),
+                storyDeckTopY
+              );
+              addRailSegmentAtY(
+                gateCenterX + uDirX * (landW / 2 - sideSpan) + nDirX * (landD - 0.03),
+                gateCenterZ + uDirZ * (landW / 2 - sideSpan) + nDirZ * (landD - 0.03),
+                outU2,
+                outZ2,
+                storyDeckTopY
+              );
+            }
+          }
+        }
+
+        // Single-story stair flight top & bottom coordinates
+        let stairStartX = Math.abs(nDirX) > 0.5 ? edgeRailLine : gateCenterX;
+        let stairStartZ = Math.abs(nDirZ) > 0.5 ? edgeRailLine : gateCenterZ;
+        let stairDirX = nDirX;
+        let stairDirZ = nDirZ;
+
+        if (hasLanding) {
+          if (flightDir === 'straight') {
+            stairStartX = gateCenterX + nDirX * (landD - 0.03);
+            stairStartZ = gateCenterZ + nDirZ * (landD - 0.03);
+          } else if (flightDir === 'turn_neg') {
+            const attachDistN = landD - stairW / 2 - 0.015;
+            stairStartX = gateCenterX + nDirX * attachDistN - uDirX * (landW / 2);
+            stairStartZ = gateCenterZ + nDirZ * attachDistN - uDirZ * (landW / 2);
+            stairDirX = -uDirX;
+            stairDirZ = -uDirZ;
+          } else {
+            const attachDistN = landD - stairW / 2 - 0.015;
+            stairStartX = gateCenterX + nDirX * attachDistN + uDirX * (landW / 2);
+            stairStartZ = gateCenterZ + nDirZ * attachDistN + uDirZ * (landW / 2);
+            stairDirX = uDirX;
+            stairDirZ = uDirZ;
+          }
+        }
+
+        addStairFlight3D(
+          stairStartX,
+          stairStartZ,
+          storyDeckTopY,
+          stairStartX + stairDirX * stairRun,
+          stairStartZ + stairDirZ * stairRun,
+          0.04,
+          stairW,
+          nSteps,
+          true
+        );
+      }
+    }
+
+    // 2B. Unified Multi-Level Continuous Staircase (Wrap-Around / Switchback Tower / Straight Continuous)
+    if (stairMaxServedStory >= 2) {
+      const attachFloorDeltaY = floorSlopeEnabled ? stringerH + getFloorDeltaY(gateCenterX, gateCenterZ) : 0;
+      const getLevelTopY = (sNum: number) =>
+        sNum === 0 ? 0.04 : sNum * Hy + deckThickness + attachFloorDeltaY;
+
+      if (activeMultiStairStyle === 'wrap_around') {
+        type EdgeWrapDef = {
+          side: StairPlacement;
+          halfSpan: number;
+          edgeDist: number;
+          railDist: number;
+          ccwSign: 1 | -1;
+          nX: number;
+          nZ: number;
+          tX: number;
+          tZ: number;
+        };
+        const edgeDefs: Record<StairPlacement, EdgeWrapDef> = {
+          front_side: {
+            side: 'front_side',
+            halfSpan: halfDeckX,
+            edgeDist: halfDeckZ,
+            railDist: railHalfZ,
+            ccwSign: 1,
+            nX: 0,
+            nZ: 1,
+            tX: 1,
+            tZ: 0,
+          },
+          right_end: {
+            side: 'right_end',
+            halfSpan: halfDeckZ,
+            edgeDist: halfDeckX,
+            railDist: railHalfX,
+            ccwSign: -1,
+            nX: 1,
+            nZ: 0,
+            tX: 0,
+            tZ: 1,
+          },
+          rear_side: {
+            side: 'rear_side',
+            halfSpan: halfDeckX,
+            edgeDist: halfDeckZ,
+            railDist: railHalfZ,
+            ccwSign: -1,
+            nX: 0,
+            nZ: -1,
+            tX: 1,
+            tZ: 0,
+          },
+          left_end: {
+            side: 'left_end',
+            halfSpan: halfDeckZ,
+            edgeDist: halfDeckX,
+            railDist: railHalfX,
+            ccwSign: 1,
+            nX: -1,
+            nZ: 0,
+            tX: 0,
+            tZ: 1,
+          },
+        };
+        const orderCCW: StairPlacement[] = ['front_side', 'right_end', 'rear_side', 'left_end'];
+        const orderCW: StairPlacement[] = ['front_side', 'left_end', 'rear_side', 'right_end'];
+        const cycle = wrapDir === 'cw' ? orderCW : orderCCW;
+        const startPos = cycle.indexOf(inputs.stairPlacement);
+        const walkStripW = stairW + 0.08;
+        const vestLen = Math.min(1.05, Math.max(0.85, stairW));
+
+        const toWorldFromEdge = (ed: EdgeWrapDef, uVal: number, nVal: number): [number, number] => [
+          ed.tX * uVal + ed.nX * nVal,
+          ed.tZ * uVal + ed.nZ * nVal,
+        ];
+
+        let nextStartOffset = 0;
+
+        for (let s = 1; s <= stairMaxServedStory; s++) {
+          const edgeIdx = (startPos + (s - 1)) % 4;
+          const ed = edgeDefs[cycle[edgeIdx]];
+          const nextEd = edgeDefs[cycle[(edgeIdx + 1) % 4]];
+          const uDirSign = wrapDir === 'ccw' ? ed.ccwSign : -ed.ccwSign;
+          const nextDirSign = wrapDir === 'ccw' ? nextEd.ccwSign : -nextEd.ccwSign;
+          const uStartCorner = -uDirSign * ed.halfSpan;
+          const uEndCorner = uDirSign * ed.halfSpan;
+          const topY = getLevelTopY(s);
+          const botY = getLevelTopY(s - 1);
+          const midN = ed.edgeDist + 0.04 + stairW / 2;
+
+          let uFlightTop = uEndCorner - uDirSign * vestLen;
+          let uFlightBot = uFlightTop - uDirSign * stairRun;
+          if (s >= 2) {
+            uFlightBot = uStartCorner + uDirSign * nextStartOffset;
+            uFlightTop = uFlightBot + uDirSign * stairRun;
+          }
+
+          const [topWX, topWZ] = toWorldFromEdge(ed, uFlightTop, midN);
+          const [botWX, botWZ] = toWorldFromEdge(ed, uFlightBot, midN);
+          addStairFlight3D(topWX, topWZ, topY, botWX, botWZ, botY, stairW, nSteps, s === 1);
+
+          const hasNextFlight = s < stairMaxServedStory;
+          const remOnEd = uDirSign * (uEndCorner - uFlightTop);
+          const innerRailN = ed.railDist;
+          const outerRailN = ed.edgeDist + walkStripW - 0.03;
+
+          if (remOnEd >= 0.75) {
+            // Landing and entry gate fit cleanly along edge `ed` itself
+            const gateWidthWrap = Math.min(remOnEd, Math.max(0.85, stairW));
+            const uGateA = uFlightTop;
+            const uGateB = uFlightTop + uDirSign * gateWidthWrap;
+            const uGateMin = Math.max(-ed.halfSpan, Math.min(uGateA, uGateB));
+            const uGateMax = Math.min(ed.halfSpan, Math.max(uGateA, uGateB));
+            const uVestEnd = uEndCorner + uDirSign * (hasNextFlight ? walkStripW : 0);
+            const uLandMin = Math.min(uFlightTop, uVestEnd);
+            const uLandMax = Math.max(uFlightTop, uVestEnd);
+
+            const [p1x, p1z] = toWorldFromEdge(ed, uLandMin, ed.edgeDist);
+            const [p2x, p2z] = toWorldFromEdge(ed, uLandMax, ed.edgeDist + walkStripW);
+            const { beamTopY } = addRectSteelLanding(
+              Math.min(p1x, p2x),
+              Math.max(p1x, p2x),
+              Math.min(p1z, p2z),
+              Math.max(p1z, p2z),
+              topY
+            );
+
+            const [oc1x, oc1z] = toWorldFromEdge(ed, uFlightTop, ed.edgeDist + walkStripW - 0.05);
+            const [oc2x, oc2z] = toWorldFromEdge(ed, uVestEnd - uDirSign * 0.05, ed.edgeDist + walkStripW - 0.05);
+            addLandingSupportColumn(oc1x, oc1z, beamTopY);
+            addLandingSupportColumn(oc2x, oc2z, beamTopY);
+
+            if (servedStories.includes(s) && uGateMax - uGateMin >= 0.45) {
+              addDeckGate(s, ed.side, uGateMin, uGateMax);
+            }
+
+            if (inputs.includeHandrails) {
+              const uArrEdge = uFlightTop + uDirSign * 0.02;
+              const uFarEdge = uVestEnd - uDirSign * 0.02;
+
+              // Outer long edge of landing
+              const [ox1, oz1] = toWorldFromEdge(ed, uArrEdge, outerRailN);
+              const [ox2, oz2] = toWorldFromEdge(ed, uFarEdge, outerRailN);
+              addRailSegmentAtY(ox1, oz1, ox2, oz2, topY);
+
+              // Arrival shoulder connecting inner deck rail to inner stair stringer
+              const [sx1, sz1] = toWorldFromEdge(ed, uArrEdge, innerRailN);
+              const [sx2, sz2] = toWorldFromEdge(ed, uArrEdge, ed.edgeDist + 0.04);
+              addRailSegmentAtY(sx1, sz1, sx2, sz2, topY);
+
+              // Far corner outer face
+              const [fx1, fz1] = toWorldFromEdge(ed, uFarEdge, hasNextFlight ? ed.edgeDist + 0.02 : innerRailN);
+              const [fx2, fz2] = toWorldFromEdge(ed, uFarEdge, outerRailN);
+              addRailSegmentAtY(fx1, fz1, fx2, fz2, topY);
+            }
+
+            nextStartOffset = 0;
+          } else {
+            // Flight `s` arrives near or past `uEndCorner`; wrap landing & open gate onto `nextEd`
+            const overPastCorner = Math.max(0, -remOnEd);
+            const uOuterEnd = uEndCorner + uDirSign * (overPastCorner + walkStripW);
+            const uLandMin = Math.min(uFlightTop, uOuterEnd);
+            const uLandMax = Math.max(uFlightTop, uOuterEnd);
+
+            const [p1x, p1z] = toWorldFromEdge(ed, uLandMin, ed.edgeDist);
+            const [p2x, p2z] = toWorldFromEdge(ed, uLandMax, ed.edgeDist + walkStripW);
+            const { beamTopY } = addRectSteelLanding(
+              Math.min(p1x, p2x),
+              Math.max(p1x, p2x),
+              Math.min(p1z, p2z),
+              Math.max(p1z, p2z),
+              topY
+            );
+
+            const [oc1x, oc1z] = toWorldFromEdge(ed, uFlightTop, ed.edgeDist + walkStripW - 0.05);
+            const [oc2x, oc2z] = toWorldFromEdge(ed, uOuterEnd - uDirSign * 0.05, ed.edgeDist + walkStripW - 0.05);
+            addLandingSupportColumn(oc1x, oc1z, beamTopY);
+            addLandingSupportColumn(oc2x, oc2z, beamTopY);
+
+            const nextStartCorner = -nextDirSign * nextEd.halfSpan;
+            const nextGateW = Math.min(nextEd.halfSpan * 1.25, Math.max(0.90, stairW));
+            const uNextPadEnd = nextStartCorner + nextDirSign * nextGateW;
+            const padOuterN = nextEd.edgeDist + walkStripW + overPastCorner;
+
+            const needCornerPad = servedStories.includes(s) || hasNextFlight;
+            if (needCornerPad) {
+              const [np1x, np1z] = toWorldFromEdge(nextEd, Math.min(nextStartCorner, uNextPadEnd), nextEd.edgeDist);
+              const [np2x, np2z] = toWorldFromEdge(nextEd, Math.max(nextStartCorner, uNextPadEnd), padOuterN);
+              const { beamTopY: padBeamTopY } = addRectSteelLanding(
+                Math.min(np1x, np2x),
+                Math.max(np1x, np2x),
+                Math.min(np1z, np2z),
+                Math.max(np1z, np2z),
+                topY
+              );
+
+              const [pcX, pcZ] = toWorldFromEdge(nextEd, uNextPadEnd - nextDirSign * 0.05, padOuterN - 0.05);
+              addLandingSupportColumn(pcX, pcZ, padBeamTopY);
+
+              if (servedStories.includes(s)) {
+                addDeckGate(
+                  s,
+                  nextEd.side,
+                  Math.min(nextStartCorner, uNextPadEnd),
+                  Math.max(nextStartCorner, uNextPadEnd)
+                );
+              }
+            }
+
+            if (inputs.includeHandrails) {
+              const uArrEdge = uFlightTop + uDirSign * 0.02;
+              const uFarEdge = uOuterEnd - uDirSign * 0.02;
+
+              // Outer long edge of main landing strip
+              const [ox1, oz1] = toWorldFromEdge(ed, uArrEdge, outerRailN);
+              const [ox2, oz2] = toWorldFromEdge(ed, uFarEdge, outerRailN);
+              addRailSegmentAtY(ox1, oz1, ox2, oz2, topY);
+
+              // Far outer end of main landing strip
+              const [fx1, fz1] = toWorldFromEdge(
+                ed,
+                uFarEdge,
+                needCornerPad ? ed.edgeDist + 0.02 : innerRailN
+              );
+              const [fx2, fz2] = toWorldFromEdge(ed, uFarEdge, outerRailN);
+              addRailSegmentAtY(fx1, fz1, fx2, fz2, topY);
+
+              if (remOnEd > 0.08) {
+                const [sx1, sz1] = toWorldFromEdge(ed, uArrEdge, innerRailN);
+                const [sx2, sz2] = toWorldFromEdge(ed, uArrEdge, ed.edgeDist + 0.04);
+                addRailSegmentAtY(sx1, sz1, sx2, sz2, topY);
+              }
+
+              if (needCornerPad) {
+                const padOuterRailN = padOuterN - 0.03;
+                const uNextEndInset = uNextPadEnd - nextDirSign * 0.02;
+
+                // Outer back rail of corner pad
+                const [bx1, bz1] = toWorldFromEdge(nextEd, nextStartCorner, padOuterRailN);
+                const [bx2, bz2] = toWorldFromEdge(nextEd, uNextEndInset, padOuterRailN);
+                addRailSegmentAtY(bx1, bz1, bx2, bz2, topY);
+
+                // Shield stair stairwell edge if Flight `s` overshot the corner
+                if (overPastCorner > 0.08) {
+                  const [wx1, wz1] = toWorldFromEdge(nextEd, nextStartCorner, nextEd.railDist);
+                  const [wx2, wz2] = toWorldFromEdge(nextEd, nextStartCorner, nextEd.edgeDist + overPastCorner);
+                  addRailSegmentAtY(wx1, wz1, wx2, wz2, topY);
+                }
+
+                // Far face of corner pad facing Flight `s+1`
+                if (hasNextFlight) {
+                  if (padOuterRailN - (nextEd.edgeDist + walkStripW) > 0.08) {
+                    const [nx1, nz1] = toWorldFromEdge(nextEd, uNextEndInset, nextEd.edgeDist + walkStripW);
+                    const [nx2, nz2] = toWorldFromEdge(nextEd, uNextEndInset, padOuterRailN);
+                    addRailSegmentAtY(nx1, nz1, nx2, nz2, topY);
+                  }
+                } else {
+                  const [nx1, nz1] = toWorldFromEdge(nextEd, uNextEndInset, nextEd.railDist);
+                  const [nx2, nz2] = toWorldFromEdge(nextEd, uNextEndInset, padOuterRailN);
+                  addRailSegmentAtY(nx1, nz1, nx2, nz2, topY);
+                }
+              }
+            }
+
+            nextStartOffset = hasNextFlight ? nextGateW : 0;
+          }
+        }
+      } else if (activeMultiStairStyle === 'switchback_tower') {
+        const laneGap = 0.14;
+        const towerW = Math.max(stairW * 2 + laneGap, 1.5);
+        const clampedTowerOffset =
+          edgeLen > towerW ? THREE.MathUtils.clamp(edgeOffset, -edgeLen / 2 + towerW / 2, edgeLen / 2 - towerW / 2) : 0;
+        const towerCX = gateBaseX + uDirX * clampedTowerOffset;
+        const towerCZ = gateBaseZ + uDirZ * clampedTowerOffset;
+        const landD_sw = Math.max(0.95, stairW + 0.08);
+        const halfRun = Math.max(0.95, stairRun * 0.54);
+        const halfLandD = Math.max(0.90, stairW + 0.05);
+        const halfSteps = Math.max(2, Math.ceil(nSteps / 2));
+        const laneOff = stairW / 2 + laneGap / 2;
+        const railEdgeLine =
+          inputs.stairPlacement === 'front_side'
+            ? railHalfZ
+            : inputs.stairPlacement === 'rear_side'
+            ? -railHalfZ
+            : inputs.stairPlacement === 'left_end'
+            ? -railHalfX
+            : railHalfX;
+
+        const ptTower = (uOff: number, nDist: number): [number, number] => [
+          towerCX + uDirX * uOff + nDirX * nDist,
+          towerCZ + uDirZ * uOff + nDirZ * nDist,
+        ];
+
+        // 6 full-height structural steel tower columns from ground to top served landing
+        const maxTowerBeamY = getLevelTopY(stairMaxServedStory) - deckThickness;
+        [-towerW / 2 + 0.05, towerW / 2 - 0.05].forEach((uC) => {
+          [landD_sw - 0.05, landD_sw + halfRun + 0.05, landD_sw + halfRun + halfLandD - 0.05].forEach((nC) => {
+            const [cx, cz] = ptTower(uC, nC);
+            addLandingSupportColumn(cx, cz, maxTowerBeamY);
+          });
+        });
+
+        for (let s = 1; s <= stairMaxServedStory; s++) {
+          const prevY = getLevelTopY(s - 1);
+          const halfY = (s - 0.5) * Hy + deckThickness + attachFloorDeltaY;
+          const topY = getLevelTopY(s);
+
+          // Main Story Landing `s` at `n in [0 .. landD_sw]`
+          const [slA1, slAz1] = ptTower(-towerW / 2, 0);
+          const [slA2, slAz2] = ptTower(towerW / 2, landD_sw);
+          addRectSteelLanding(Math.min(slA1, slA2), Math.max(slA1, slA2), Math.min(slAz1, slAz2), Math.max(slAz1, slAz2), topY);
+
+          // Half-Landing `s` at `n in [landD_sw + halfRun .. landD_sw + halfRun + halfLandD]`
+          const [hlA1, hlAz1] = ptTower(-towerW / 2, landD_sw + halfRun);
+          const [hlA2, hlAz2] = ptTower(towerW / 2, landD_sw + halfRun + halfLandD);
+          addRectSteelLanding(Math.min(hlA1, hlA2), Math.max(hlA1, hlA2), Math.min(hlAz1, hlAz2), Math.max(hlAz1, hlAz2), halfY);
+
+          // Lower Half-Flight: climbs outward on Lane A (-laneOff) from prevY to halfY
+          const [lTopX, lTopZ] = ptTower(-laneOff, landD_sw + halfRun);
+          const [lBotX, lBotZ] = ptTower(-laneOff, landD_sw);
+          addStairFlight3D(lTopX, lTopZ, halfY, lBotX, lBotZ, prevY, stairW, halfSteps, s === 1);
+
+          // Upper Half-Flight: turns 180° and climbs inward on Lane B (+laneOff) from halfY to topY
+          const [uTopX, uTopZ] = ptTower(laneOff, landD_sw);
+          const [uBotX, uBotZ] = ptTower(laneOff, landD_sw + halfRun);
+          addStairFlight3D(uTopX, uTopZ, topY, uBotX, uBotZ, halfY, stairW, halfSteps, false);
+
+          // Open deck gate along Lane B (+laneOff side) if story `s` is served
+          if (servedStories.includes(s)) {
+            addDeckGate(
+              s,
+              inputs.stairPlacement,
+              clampedTowerOffset - towerW / 2 + 0.04,
+              clampedTowerOffset + towerW / 2 - 0.04
             );
           }
 
-          if (flightDir !== 'straight') {
-            addRailSegmentAtY(outU1, outZ1, outU2, outZ2, storyDeckTopY);
+          if (inputs.includeHandrails) {
+            const innerX1 = Math.abs(uDirX) > 0.5 ? towerCX + uDirX * (-towerW / 2 + 0.02) : railEdgeLine;
+            const innerZ1 = Math.abs(uDirZ) > 0.5 ? towerCZ + uDirZ * (-towerW / 2 + 0.02) : railEdgeLine;
+            const innerX2 = Math.abs(uDirX) > 0.5 ? towerCX + uDirX * (towerW / 2 - 0.02) : railEdgeLine;
+            const innerZ2 = Math.abs(uDirZ) > 0.5 ? towerCZ + uDirZ * (towerW / 2 - 0.02) : railEdgeLine;
+            const [sOut1X, sOut1Z] = ptTower(-towerW / 2 + 0.02, landD_sw - 0.02);
+            const [sOut2X, sOut2Z] = ptTower(towerW / 2 - 0.02, landD_sw - 0.02);
+
+            // Side rails of Story Landing `s`
+            addRailSegmentAtY(innerX1, innerZ1, sOut1X, sOut1Z, topY);
+            addRailSegmentAtY(innerX2, innerZ2, sOut2X, sOut2Z, topY);
+
+            // If this is the top landing (no flight climbing outward on Lane A), close Lane A outer mouth
+            if (s === stairMaxServedStory) {
+              const [mMidX, mMidZ] = ptTower(0, landD_sw - 0.02);
+              addRailSegmentAtY(sOut1X, sOut1Z, mMidX, mMidZ, topY);
+            }
+            // If story `s` is NOT served, close the inner edge of the story landing
+            if (!servedStories.includes(s)) {
+              const [ci1X, ci1Z] = ptTower(-towerW / 2 + 0.02, 0.04);
+              const [ci2X, ci2Z] = ptTower(towerW / 2 - 0.02, 0.04);
+              addRailSegmentAtY(ci1X, ci1Z, ci2X, ci2Z, topY);
+            }
+
+            // Outer 3-sided guardrail around Half-Landing `s`
+            const [hIn1X, hIn1Z] = ptTower(-towerW / 2 + 0.02, landD_sw + halfRun + 0.02);
+            const [hIn2X, hIn2Z] = ptTower(towerW / 2 - 0.02, landD_sw + halfRun + 0.02);
+            const [hOut1X, hOut1Z] = ptTower(-towerW / 2 + 0.02, landD_sw + halfRun + halfLandD - 0.03);
+            const [hOut2X, hOut2Z] = ptTower(towerW / 2 - 0.02, landD_sw + halfRun + halfLandD - 0.03);
+            addRailSegmentAtY(hIn1X, hIn1Z, hOut1X, hOut1Z, halfY);
+            addRailSegmentAtY(hOut1X, hOut1Z, hOut2X, hOut2Z, halfY);
+            addRailSegmentAtY(hIn2X, hIn2Z, hOut2X, hOut2Z, halfY);
           }
         }
-      }
+      } else {
+        // 'straight_continuous': Sequential parallel flights running along the selected platform edge
+        const landSegLen = Math.max(0.90, stairW);
+        const walkStripW = stairW + 0.08;
+        const baseEdgeHalf = edgeLen / 2;
+        const totalSeqLen = stairMaxServedStory * (stairRun + landSegLen);
+        const startU = -Math.min(baseEdgeHalf - 0.05, totalSeqLen * 0.5 - stairRun * 0.25);
 
-      // Stair Start & Direction Vector for Story `story`
-      let stairStartX = gateCenterX;
-      let stairStartZ = gateCenterZ;
-      let stairDirX = nDirX;
-      let stairDirZ = nDirZ;
-      let stairPerpX = uDirX;
-      let stairPerpZ = uDirZ;
+        const toWorldSeq = (uVal: number, nVal: number): [number, number] => [
+          gateBaseX + uDirX * uVal + nDirX * nVal,
+          gateBaseZ + uDirZ * uVal + nDirZ * nVal,
+        ];
+        const railEdgeLine =
+          inputs.stairPlacement === 'front_side'
+            ? railHalfZ
+            : inputs.stairPlacement === 'rear_side'
+            ? -railHalfZ
+            : inputs.stairPlacement === 'left_end'
+            ? -railHalfX
+            : railHalfX;
 
-      if (hasLanding) {
-        if (flightDir === 'straight') {
-          stairStartX = gateCenterX + nDirX * landD;
-          stairStartZ = gateCenterZ + nDirZ * landD;
-        } else if (flightDir === 'turn_neg') {
-          const attachDistN = landD - stairW / 2;
-          stairStartX = gateCenterX + nDirX * attachDistN - uDirX * (landW / 2);
-          stairStartZ = gateCenterZ + nDirZ * attachDistN - uDirZ * (landW / 2);
-          stairDirX = -uDirX;
-          stairDirZ = -uDirZ;
-          stairPerpX = nDirX;
-          stairPerpZ = nDirZ;
-        } else {
-          const attachDistN = landD - stairW / 2;
-          stairStartX = gateCenterX + nDirX * attachDistN + uDirX * (landW / 2);
-          stairStartZ = gateCenterZ + nDirZ * attachDistN + uDirZ * (landW / 2);
-          stairDirX = uDirX;
-          stairDirZ = uDirZ;
-          stairPerpX = nDirX;
-          stairPerpZ = nDirZ;
-        }
-      }
+        for (let s = 1; s <= stairMaxServedStory; s++) {
+          const topY = getLevelTopY(s);
+          const botY = getLevelTopY(s - 1);
+          const uFlightBot = startU + (s - 1) * (stairRun + landSegLen);
+          const uFlightTop = uFlightBot + stairRun;
+          const uLandEnd = uFlightTop + landSegLen;
+          const midN = 0.04 + stairW / 2;
 
-      // For upper stories (story >= 2), add solid steel stair-foot transfer landing & support posts down from prevFloorY
-      const stairBotCenterX = stairStartX + stairDirX * stairRun;
-      const stairBotCenterZ = stairStartZ + stairDirZ * stairRun;
-      if (story >= 2) {
-        const transLen = 0.85;
-        const transCenterX = stairBotCenterX + stairDirX * (transLen / 2);
-        const transCenterZ = stairBotCenterZ + stairDirZ * (transLen / 2);
-        const transSizeX = Math.abs(stairDirX) > 0.5 ? transLen : stairW;
-        const transSizeZ = Math.abs(stairDirZ) > 0.5 ? transLen : stairW;
-        const transBeamTopY = prevFloorY - deckThickness;
-        const transDeck = new THREE.Mesh(
-          new THREE.BoxGeometry(transSizeX, deckThickness, transSizeZ),
-          deckMat
-        );
-        transDeck.position.set(transCenterX, transBeamTopY + deckThickness / 2, transCenterZ);
-        transDeck.castShadow = true;
-        transDeck.receiveShadow = true;
-        platformGroup.add(transDeck);
+          const [topWX, topWZ] = toWorldSeq(uFlightTop, midN);
+          const [botWX, botWZ] = toWorldSeq(uFlightBot, midN);
+          addStairFlight3D(topWX, topWZ, topY, botWX, botWZ, botY, stairW, nSteps, s === 1);
 
-        // If stair runs side-by-side along platform, add a connecting bridge from transfer landing back to lower story deck
-        if (flightDir !== 'straight' && landD > stairW + 0.04) {
-          const gapSpan = landD - stairW;
-          const bridgeCX = transCenterX - nDirX * (stairW / 2 + gapSpan / 2);
-          const bridgeCZ = transCenterZ - nDirZ * (stairW / 2 + gapSpan / 2);
-          const brW = Math.abs(nDirX) > 0.5 ? gapSpan : transLen;
-          const brD = Math.abs(nDirZ) > 0.5 ? gapSpan : transLen;
-          const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(brW, deckThickness, brD), deckMat);
-          bridgeDeck.position.set(bridgeCX, transBeamTopY + deckThickness / 2, bridgeCZ);
-          platformGroup.add(bridgeDeck);
-        }
+          const [l1x, l1z] = toWorldSeq(uFlightTop, 0);
+          const [l2x, l2z] = toWorldSeq(uLandEnd, walkStripW);
+          const { beamTopY } = addRectSteelLanding(
+            Math.min(l1x, l2x),
+            Math.max(l1x, l2x),
+            Math.min(l1z, l2z),
+            Math.max(l1z, l2z),
+            topY
+          );
 
-        // Support twin posts under transfer landing down to ground (drawn once on top-most story or story 2+)
-        const postH = transBeamTopY - baseOffsetY;
-        if (postH > 0.1) {
-          [-stairW / 2 + 0.05, stairW / 2 - 0.05].forEach((offset) => {
-            const px = transCenterX + stairDirX * (transLen / 2 - 0.06) + stairPerpX * offset;
-            const pz = transCenterZ + stairDirZ * (transLen / 2 - 0.06) + stairPerpZ * offset;
-            const pCol = new THREE.Mesh(new THREE.BoxGeometry(0.09, postH, 0.09), colMat);
-            pCol.position.set(px, baseOffsetY + postH / 2, pz);
-            pCol.castShadow = true;
-            platformGroup.add(pCol);
-            const pPad = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.2), darkSteelMat);
-            pPad.position.set(px, 0.015, pz);
-            platformGroup.add(pPad);
+          [uFlightTop + 0.05, uLandEnd - 0.05].forEach((uc) => {
+            const [cx, cz] = toWorldSeq(uc, walkStripW - 0.05);
+            addLandingSupportColumn(cx, cz, beamTopY);
           });
+
+          const overlapMin = Math.max(-baseEdgeHalf, uFlightTop);
+          const overlapMax = Math.min(baseEdgeHalf, uLandEnd);
+          const fitsGateDirectly = overlapMax - overlapMin >= 0.45;
+          const uBridgeMin = Math.max(-baseEdgeHalf, baseEdgeHalf - Math.max(0.95, stairW));
+          const needsReturnBridge = servedStories.includes(s) && !fitsGateDirectly && uFlightTop >= baseEdgeHalf - 0.45;
+
+          if (servedStories.includes(s) && fitsGateDirectly) {
+            addDeckGate(s, inputs.stairPlacement, overlapMin, overlapMax);
+          }
+
+          if (needsReturnBridge) {
+            // Add parallel return walkway strip & cross-bridge back to the platform corner gate
+            const [rw1x, rw1z] = toWorldSeq(uBridgeMin, walkStripW);
+            const [rw2x, rw2z] = toWorldSeq(uLandEnd, walkStripW * 2);
+            const { beamTopY: rwBeamTopY } = addRectSteelLanding(
+              Math.min(rw1x, rw2x),
+              Math.max(rw1x, rw2x),
+              Math.min(rw1z, rw2z),
+              Math.max(rw1z, rw2z),
+              topY
+            );
+            const [cb1x, cb1z] = toWorldSeq(uBridgeMin, 0);
+            const [cb2x, cb2z] = toWorldSeq(baseEdgeHalf, walkStripW);
+            addRectSteelLanding(
+              Math.min(cb1x, cb2x),
+              Math.max(cb1x, cb2x),
+              Math.min(cb1z, cb2z),
+              Math.max(cb1z, cb2z),
+              topY
+            );
+            [uBridgeMin + 0.05, uLandEnd - 0.05].forEach((uc) => {
+              const [cx, cz] = toWorldSeq(uc, walkStripW * 2 - 0.05);
+              addLandingSupportColumn(cx, cz, rwBeamTopY);
+            });
+            addDeckGate(s, inputs.stairPlacement, uBridgeMin, baseEdgeHalf);
+
+            if (inputs.includeHandrails) {
+              const outBridgeN = walkStripW * 2 - 0.03;
+              const [ro1, rz1] = toWorldSeq(uBridgeMin + 0.02, outBridgeN);
+              const [ro2, rz2] = toWorldSeq(uLandEnd - 0.02, outBridgeN);
+              addRailSegmentAtY(ro1, rz1, ro2, rz2, topY);
+              const [rb1, rbz1] = toWorldSeq(uBridgeMin + 0.02, -0.03);
+              addRailSegmentAtY(rb1, rbz1, ro1, rz1, topY);
+              const [re1, rez1] = toWorldSeq(uLandEnd - 0.02, walkStripW - 0.03);
+              addRailSegmentAtY(re1, rez1, ro2, rz2, topY);
+              const [ri1, riz1] = toWorldSeq(baseEdgeHalf, walkStripW - 0.03);
+              const [ri2, riz2] = toWorldSeq(uFlightTop + 0.02, walkStripW - 0.03);
+              addRailSegmentAtY(ri1, riz1, ri2, riz2, topY);
+            }
+          }
+
+          if (inputs.includeHandrails) {
+            const outN = walkStripW - 0.03;
+            const inN = -0.03;
+            if (!needsReturnBridge) {
+              const [ox1, oz1] = toWorldSeq(uFlightTop + 0.02, outN);
+              const [ox2, oz2] = toWorldSeq(uLandEnd - 0.02, outN);
+              addRailSegmentAtY(ox1, oz1, ox2, oz2, topY);
+            }
+
+            if (fitsGateDirectly) {
+              const [sx1, sz1] = toWorldSeq(uFlightTop + 0.02, inN);
+              const [sx2, sz2] = toWorldSeq(uFlightTop + 0.02, 0.04);
+              addRailSegmentAtY(sx1, sz1, sx2, sz2, topY);
+            }
+
+            if (s === stairMaxServedStory) {
+              const [ex1, ez1] = toWorldSeq(uLandEnd - 0.02, inN);
+              const [ex2, ez2] = toWorldSeq(uLandEnd - 0.02, outN);
+              addRailSegmentAtY(ex1, ez1, ex2, ez2, topY);
+            }
+            if (!servedStories.includes(s) || needsReturnBridge) {
+              const innerRailStartU = needsReturnBridge ? Math.max(uFlightTop + 0.02, baseEdgeHalf) : uFlightTop + 0.02;
+              if (uLandEnd - 0.02 - innerRailStartU > 0.1) {
+                const [ix1, iz1] = toWorldSeq(innerRailStartU, 0.03);
+                const [ix2, iz2] = toWorldSeq(uLandEnd - 0.02, 0.03);
+                addRailSegmentAtY(ix1, iz1, ix2, iz2, topY);
+              }
+            }
+          }
         }
+        void railEdgeLine;
       }
+    }
 
-      // Twin Stair Stringers from prevFloorY up to storyDeckTopY
-      [-stairW / 2, stairW / 2].forEach((offset) => {
-        const topPt = new THREE.Vector3(
-          stairStartX + stairPerpX * offset,
-          storyDeckTopY - 0.04,
-          stairStartZ + stairPerpZ * offset
-        );
-        const botPt = new THREE.Vector3(
-          stairBotCenterX + stairPerpX * offset,
-          prevFloorY,
-          stairBotCenterZ + stairPerpZ * offset
-        );
-        addBar(botPt, topPt, 0.14, darkSteelMat, false);
-
-        if (story === 1) {
-          const footPad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.18), darkSteelMat);
-          footPad.position.set(botPt.x, 0.015, botPt.z);
-          platformGroup.add(footPad);
-        }
-      });
-
-      // Individual Stair Treads for Story `story`
-      const treadDepth = Math.max(0.20, (results.stairStepGoingMm / 1000) * 1.05);
-      const treadGeo =
-        Math.abs(stairDirZ) > 0.5
-          ? new THREE.BoxGeometry(stairW - 0.04, 0.035, treadDepth)
-          : new THREE.BoxGeometry(treadDepth, 0.035, stairW - 0.04);
-
-      for (let s = 1; s <= nSteps; s++) {
-        const frac = (s - 0.5) / nSteps;
-        const tx = stairStartX + stairDirX * stairRun * frac;
-        const tz = stairStartZ + stairDirZ * stairRun * frac;
-        const ty = prevFloorY + (storyDeckTopY - prevFloorY) * (1 - frac);
-        const tread = new THREE.Mesh(treadGeo, deckMat);
-        tread.position.set(tx, ty, tz);
-        tread.castShadow = true;
-        tread.receiveShadow = true;
-        platformGroup.add(tread);
-      }
-
-      // Perimeter Guardrails + Stair Handrails for Story `story`
-      if (inputs.includeHandrails) {
-        const halfX = Lx / 2 + colW * 0.35;
-        const halfZ = Dz / 2 + colW * 0.35;
+    // 2C. Per-Story Perimeter Guardrails (aligned flush at railHalfX/railHalfZ, opening ONLY on served stair gates)
+    if (inputs.includeHandrails) {
+      for (let story = 1; story <= storiesCount; story++) {
+        const storyBeamTopY = story * Hy;
+        const storyCutouts = allResolvedCutouts.filter((c) => c.breachedStories.includes(story));
+        const storyCutRects = storyCutouts.map((c) => ({ c, wr: getWorldCutRect(c) }));
         const gy = (wx: number, wz: number) => storyBeamTopY + deckThickness + stringerH + getFloorDeltaY(wx, wz);
-
-        const gateMinU = edgeOffset - gateSpan / 2;
-        const gateMaxU = edgeOffset + gateSpan / 2;
 
         const drawSegmentedEdgeRail = (
           axis: 'x' | 'z',
@@ -1993,6 +2623,7 @@ export const Platform3DViewport: React.FC<Platform3DViewportProps> = ({
 
         if (isCustomDrawnPoly && drawnPts) {
           const stairEdgeIdx = Math.max(0, Math.min(drawnPts.length - 1, inputs.drawnTopFrame?.stairEdgeIndex ?? 1));
+          const gatesForStory = storyDeckGates[story] || [];
           for (let i = 0; i < drawnPts.length; i++) {
             const a = drawnPts[i];
             const b = drawnPts[(i + 1) % drawnPts.length];
@@ -2000,8 +2631,44 @@ export const Platform3DViewport: React.FC<Platform3DViewportProps> = ({
             const wz1 = toDrawnWZ(a.z);
             const wx2 = toDrawnWX(b.x);
             const wz2 = toDrawnWZ(b.z);
-            if (i === stairEdgeIdx) {
-              const eLen = Math.hypot(wx2 - wx1, wz2 - wz1);
+            const eLen = Math.hypot(wx2 - wx1, wz2 - wz1);
+            if (eLen < 0.1) continue;
+
+            // Check if this polygon edge lies on any bounding side opened by multi-level stair gates
+            const matchingSide: StairPlacement | null =
+              Math.abs(wz1 - railHalfZ) < 0.25 && Math.abs(wz2 - railHalfZ) < 0.25
+                ? 'front_side'
+                : Math.abs(wz1 + railHalfZ) < 0.25 && Math.abs(wz2 + railHalfZ) < 0.25
+                ? 'rear_side'
+                : Math.abs(wx1 - railHalfX) < 0.25 && Math.abs(wx2 - railHalfX) < 0.25
+                ? 'right_end'
+                : Math.abs(wx1 + railHalfX) < 0.25 && Math.abs(wx2 + railHalfX) < 0.25
+                ? 'left_end'
+                : null;
+
+            const sideGaps = matchingSide ? gatesForStory.filter((g) => g.side === matchingSide) : [];
+            if (sideGaps.length > 0 && servedStories.includes(story)) {
+              const alongX = matchingSide === 'front_side' || matchingSide === 'rear_side';
+              const c1 = alongX ? wx1 : wz1;
+              const c2 = alongX ? wx2 : wz2;
+              const minC = Math.min(c1, c2);
+              const maxC = Math.max(c1, c2);
+              subtractIntervals(
+                minC,
+                maxC,
+                sideGaps.map((g): [number, number] => [g.gMin, g.gMax])
+              ).forEach(([s0, s1]) => {
+                const t0 = Math.abs(c2 - c1) > 0.01 ? (s0 - c1) / (c2 - c1) : 0;
+                const t1 = Math.abs(c2 - c1) > 0.01 ? (s1 - c1) / (c2 - c1) : 1;
+                addRailSegmentAtY(
+                  wx1 + (wx2 - wx1) * t0,
+                  wz1 + (wz2 - wz1) * t0,
+                  wx1 + (wx2 - wx1) * t1,
+                  wz1 + (wz2 - wz1) * t1,
+                  storyBeamTopY + deckThickness
+                );
+              });
+            } else if (stairMaxServedStory === 1 && i === stairEdgeIdx && servedStories.includes(story)) {
               if (eLen > gateSpan + 0.3) {
                 const ux = (wx2 - wx1) / eLen;
                 const uz = (wz2 - wz1) / eLen;
@@ -2015,51 +2682,31 @@ export const Platform3DViewport: React.FC<Platform3DViewportProps> = ({
             }
           }
         } else {
-          const rearGaps: [number, number][] = [];
-          if (inputs.stairPlacement === 'rear_side') rearGaps.push([gateMinU, gateMaxU]);
+          const gatesForStory = storyDeckGates[story] || [];
+          const rearGaps: [number, number][] = gatesForStory
+            .filter((g) => g.side === 'rear_side')
+            .map((g): [number, number] => [g.gMin, g.gMax]);
           storyCutRects.filter(({ c }) => c.touchesRear).forEach(({ wr }) => rearGaps.push([wr.bx1, wr.bx2]));
-          drawSegmentedEdgeRail('x', -halfZ, -halfX, halfX, rearGaps);
+          drawSegmentedEdgeRail('x', -railHalfZ, -railHalfX, railHalfX, rearGaps);
 
-          const frontGaps: [number, number][] = [];
-          if (inputs.stairPlacement === 'front_side') frontGaps.push([gateMinU, gateMaxU]);
+          const frontGaps: [number, number][] = gatesForStory
+            .filter((g) => g.side === 'front_side')
+            .map((g): [number, number] => [g.gMin, g.gMax]);
           storyCutRects.filter(({ c }) => c.touchesFront).forEach(({ wr }) => frontGaps.push([wr.bx1, wr.bx2]));
-          drawSegmentedEdgeRail('x', halfZ, -halfX, halfX, frontGaps);
+          drawSegmentedEdgeRail('x', railHalfZ, -railHalfX, railHalfX, frontGaps);
 
-          const leftGaps: [number, number][] = [];
-          if (inputs.stairPlacement === 'left_end') leftGaps.push([gateMinU, gateMaxU]);
+          const leftGaps: [number, number][] = gatesForStory
+            .filter((g) => g.side === 'left_end')
+            .map((g): [number, number] => [g.gMin, g.gMax]);
           storyCutRects.filter(({ c }) => c.touchesLeft).forEach(({ wr }) => leftGaps.push([wr.bz1, wr.bz2]));
-          drawSegmentedEdgeRail('z', -halfX, -halfZ, halfZ, leftGaps);
+          drawSegmentedEdgeRail('z', -railHalfX, -railHalfZ, railHalfZ, leftGaps);
 
-          const rightGaps: [number, number][] = [];
-          if (inputs.stairPlacement === 'right_end') rightGaps.push([gateMinU, gateMaxU]);
+          const rightGaps: [number, number][] = gatesForStory
+            .filter((g) => g.side === 'right_end')
+            .map((g): [number, number] => [g.gMin, g.gMax]);
           storyCutRects.filter(({ c }) => c.touchesRight).forEach(({ wr }) => rightGaps.push([wr.bz1, wr.bz2]));
-          drawSegmentedEdgeRail('z', halfX, -halfZ, halfZ, rightGaps);
+          drawSegmentedEdgeRail('z', railHalfX, -railHalfZ, railHalfZ, rightGaps);
         }
-
-        // Inclined Stair Handrails + Knee-rails for Story `story`
-        [-stairW / 2, stairW / 2].forEach((offset) => {
-          const topBase = new THREE.Vector3(stairStartX + stairPerpX * offset, storyDeckTopY, stairStartZ + stairPerpZ * offset);
-          const botBase = new THREE.Vector3(stairBotCenterX + stairPerpX * offset, prevFloorY, stairBotCenterZ + stairPerpZ * offset);
-          const midBase = new THREE.Vector3().lerpVectors(botBase, topBase, 0.5);
-
-          [botBase, midBase, topBase].forEach((pt) => {
-            addBar(pt, new THREE.Vector3(pt.x, pt.y + hrH, pt.z), 0.02, railYellowMat, true);
-          });
-          addBar(
-            new THREE.Vector3(botBase.x, botBase.y + hrH, botBase.z),
-            new THREE.Vector3(topBase.x, topBase.y + hrH, topBase.z),
-            0.022,
-            railYellowMat,
-            true
-          );
-          addBar(
-            new THREE.Vector3(botBase.x, botBase.y + hrH * 0.5, botBase.z),
-            new THREE.Vector3(topBase.x, topBase.y + hrH * 0.5, topBase.z),
-            0.016,
-            railYellowMat,
-            true
-          );
-        });
       }
     }
 

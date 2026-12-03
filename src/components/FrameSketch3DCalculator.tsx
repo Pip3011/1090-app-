@@ -14,14 +14,17 @@ import {
 import {
   CustomAdditionalWeld,
   CustomBoxDimSpec,
+  MultiLevelStairStyle,
   ProjectMetadata,
   SavedCustomMaterial,
   SketchPlatformInputs,
   SketchPlatformResults,
+  StairWrapDirection,
   SteelGrade,
   SteelSection,
 } from '../types';
 import { STANDARD_SECTIONS, STEEL_GRADES } from '../data/steelSections';
+import { resolveServedStories } from '../utils/platform3dCalculations';
 import { createDefaultWeldMappingConfig } from '../utils/weldMappingHelpers';
 import { NumericInput } from './NumericInput';
 import { TopFrameSketchCanvas } from './TopFrameSketchCanvas';
@@ -867,6 +870,141 @@ export const FrameSketch3DCalculator: React.FC<FrameSketch3DCalculatorProps> = (
                 />
               </div>
             </div>
+
+            {(inputs.numberOfStories || 1) > 1 && (() => {
+              const nStories = Math.max(1, Math.round(inputs.numberOfStories || 1));
+              const stairMode: MultiLevelStairStyle = inputs.stairMultiLevelMode || 'wrap_around';
+              const wrapDir: StairWrapDirection = inputs.stairWrapDirection || 'ccw';
+              const activeServed = resolveServedStories(nStories, inputs.stairServedStories);
+              const maxServed = activeServed[activeServed.length - 1] ?? nStories;
+
+              const toggleServedStory = (story: number) => {
+                setInputs((prev) => {
+                  const total = Math.max(1, Math.round(prev.numberOfStories || 1));
+                  const current = resolveServedStories(total, prev.stairServedStories);
+                  const exists = current.includes(story);
+                  let next: number[];
+                  if (exists) {
+                    if (current.length <= 1) return prev;
+                    next = current.filter((s) => s !== story);
+                  } else {
+                    next = [...current, story].sort((a, b) => a - b);
+                  }
+                  return { ...prev, stairServedStories: next };
+                });
+              };
+
+              return (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-800">
+                      Multi-Level Stair Layout &amp; Levels Served ({nStories} Stories)
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-white">
+                      Flights 1–{maxServed}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'wrap_around', label: 'Wrap Around' },
+                        { id: 'switchback_tower', label: '180° Switchback' },
+                        { id: 'straight_continuous', label: 'Straight Inline' },
+                      ] as { id: MultiLevelStairStyle; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateField('stairMultiLevelMode', opt.id)}
+                        className={`px-2 py-1.5 text-[11px] font-semibold rounded-lg border cursor-pointer ${
+                          stairMode === opt.id
+                            ? 'bg-syspal-red text-white border-syspal-red'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-syspal-tint'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {stairMode === 'wrap_around' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateField('stairWrapDirection', 'ccw')}
+                        className={`px-2 py-1 text-[10px] font-semibold rounded-lg border cursor-pointer ${
+                          wrapDir === 'ccw'
+                            ? 'bg-syspal-charcoal text-white border-syspal-charcoal'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Wrap Counter-Clockwise (CCW)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateField('stairWrapDirection', 'cw')}
+                        className={`px-2 py-1 text-[10px] font-semibold rounded-lg border cursor-pointer ${
+                          wrapDir === 'cw'
+                            ? 'bg-syspal-charcoal text-white border-syspal-charcoal'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Wrap Clockwise (CW)
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-semibold text-slate-600">
+                        Levels Served (open gate vs closed rail)
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateField(
+                              'stairServedStories',
+                              Array.from({ length: nStories }, (_, i) => i + 1)
+                            )
+                          }
+                          className="px-1.5 py-0.5 text-[10px] font-semibold bg-white border border-slate-300 rounded hover:bg-syspal-tint cursor-pointer"
+                        >
+                          All Levels
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateField('stairServedStories', [nStories])}
+                          className="px-1.5 py-0.5 text-[10px] font-semibold bg-white border border-slate-300 rounded hover:bg-syspal-tint cursor-pointer"
+                        >
+                          Top Only (L{nStories})
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Array.from({ length: nStories }, (_, idx) => idx + 1).map((story) => {
+                        const isServed = activeServed.includes(story);
+                        return (
+                          <button
+                            key={story}
+                            type="button"
+                            onClick={() => toggleServedStory(story)}
+                            className={`px-2 py-1 text-[10px] font-bold rounded-md border cursor-pointer ${
+                              isServed
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-white text-slate-500 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            L{story} {isServed ? '✓ Open' : '· Closed'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">

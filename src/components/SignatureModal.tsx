@@ -261,7 +261,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
 
             {signMode === 'draw' ? (
               <div className="space-y-2">
-                <div className="relative border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 overflow-hidden cursor-crosshair">
+                <div className="preserve-light relative border-2 border-dashed border-slate-300 rounded-xl bg-white overflow-hidden cursor-crosshair">
                   <canvas
                     ref={canvasRef}
                     width={500}

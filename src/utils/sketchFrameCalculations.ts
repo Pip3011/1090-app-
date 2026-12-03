@@ -15,7 +15,7 @@ import {
   WeldHeatNode,
 } from '../types';
 import { STANDARD_SECTIONS, STEEL_GRADES } from '../data/steelSections';
-import { resolveHollowBoxSection } from './platform3dCalculations';
+import { resolveHollowBoxSection, resolveServedStories } from './platform3dCalculations';
 import {
   applyWeldMappingToNodes,
   createDefaultWeldMappingConfig,
@@ -122,6 +122,8 @@ export function createDefaultSketchPlatformInputs(
     hasGenerated3D: true,
     platformHeightMeters: 1.6,
     numberOfStories: 1,
+    stairMultiLevelMode: 'wrap_around',
+    stairWrapDirection: 'ccw',
     maxBeamBayWithoutLegMeters: 3.2,
     steelGrade,
     useCustomMaterial: false,
@@ -735,6 +737,8 @@ export function calculateSketchPlatform(
   });
 
   // Stair geometry (EN ISO 14122-3)
+  const resolvedServedStories = resolveServedStories(storiesCount, inputs.stairServedStories);
+  const stairMaxServedStory = Math.max(...resolvedServedStories);
   const stairAngle = Math.max(25, Math.min(55, inputs.stairAngleDeg || 38));
   const stairW = Math.max(0.6, Math.min(2.0, inputs.stairWidthMeters || 1.0));
   const stairNumberOfSteps = Math.max(2, Math.round((Hy * 1000) / 185));
@@ -760,7 +764,9 @@ export function calculateSketchPlatform(
   const deckAndHandrailMassKg = deckMassKg + handrailMassKg;
   const stairLen = Math.hypot(Hy, stairHorizontalRunMeters);
   const stairMassKg =
-    (stairLen * 2 * 18 + stairNumberOfSteps * stairW * 12) * Math.max(0.45, Math.min(1.0, densityFactor));
+    (stairLen * 2 * 18 + stairNumberOfSteps * stairW * 12) *
+    stairMaxServedStory *
+    Math.max(0.45, Math.min(1.0, densityFactor));
   const totalDeadMassKg = steelFrameMassKg + deckAndHandrailMassKg + stairMassKg;
 
   // Overturning Stability (EN ISO 14122-3 governing single-edge push + bolted baseplate vs freestanding threshold)
@@ -961,6 +967,8 @@ export function calculateSketchPlatform(
     stairStepRiseMm: Number(stairStepRiseMm.toFixed(1)),
     stairStepGoingMm: Number(stairStepGoingMm.toFixed(1)),
     stairHorizontalRunMeters: Number(stairHorizontalRunMeters.toFixed(2)),
+    resolvedServedStories,
+    stairMaxServedStory,
     isStairGeometryCompliant,
     overturningMomentKnM: Number(overturningMomentKnM.toFixed(2)),
     restoringMomentKnM: Number(restoringMomentKnM.toFixed(2)),
@@ -1126,6 +1134,9 @@ export function convertPlatform3DToSketchInputs(
     handrailHeightMeters: p3d.handrailHeightMeters,
     stairWidthMeters: p3d.stairWidthMeters,
     stairAngleDeg: p3d.stairAngleDeg,
+    stairMultiLevelMode: p3d.stairMultiLevelMode || 'wrap_around',
+    stairWrapDirection: p3d.stairWrapDirection || 'ccw',
+    stairServedStories: p3d.stairServedStories ? [...p3d.stairServedStories] : undefined,
     deflectionLimitRatio: p3d.deflectionLimitRatio,
     baseSupportType: p3d.baseSupportType,
     cornerCapacityKg: p3dRes.effectiveCornerCapacityKg || p3d.cornerCapacityKg,
@@ -1236,7 +1247,11 @@ export function applyDrawnTopFrameToPlatform3D(
     ...prev,
     platformLengthMeters: Lx,
     platformDepthMeters: Dz,
+    numberOfStories: drawn.numberOfStories,
     stairPlacement,
+    stairMultiLevelMode: drawn.stairMultiLevelMode || prev.stairMultiLevelMode || 'wrap_around',
+    stairWrapDirection: drawn.stairWrapDirection || prev.stairWrapDirection || 'ccw',
+    stairServedStories: drawn.stairServedStories ? [...drawn.stairServedStories] : prev.stairServedStories,
     cutouts: nextCutouts,
     cutout: nextCutouts[0] || prev.cutout,
     topFrameBoxSupports: {

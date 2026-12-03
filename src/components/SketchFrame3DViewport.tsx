@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  MultiLevelStairStyle,
   SketchPlatformInputs,
   SketchPlatformResults,
   SteelSection,
 } from '../types';
 import { STANDARD_SECTIONS } from '../data/steelSections';
-import { resolveHollowBoxSection } from '../utils/platform3dCalculations';
+import { resolveHollowBoxSection, resolveServedStories } from '../utils/platform3dCalculations';
 import { getWeldMapColorHex, createWeldSymbolTagCanvas } from '../utils/weldMappingHelpers';
 import { Eye, EyeOff, Flame, RotateCcw, MapPin, Crosshair, Tag } from 'lucide-react';
 
@@ -567,15 +568,239 @@ export const SketchFrame3DViewport: React.FC<SketchFrame3DViewportProps> = ({
       });
     });
 
-    // 2. Story Frame Beams, Polygon Decking with Cutout Holes & Handrails
+    // 2. Story Frame Beams, Polygon Decking with Cutout Holes, Handrails & Unified Multi-Level Stairs
     const stIdx = Math.max(0, Math.min(pts.length - 1, inputs.stairEdgeIndex || 0));
     const railH = Math.max(0.9, inputs.handrailHeightMeters || 1.1);
     const railMat = new THREE.MeshStandardMaterial({
       color: 0xeab308,
-      metalness: 0.45,
-      roughness: 0.35,
+      metalness: 0.42,
+      roughness: 0.36,
       wireframe: wireframeMode,
     });
+    const darkSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.7,
+      roughness: 0.42,
+      wireframe: wireframeMode,
+    });
+    const strMat = new THREE.MeshStandardMaterial({
+      color: baseMetalCol,
+      metalness: 0.72,
+      roughness: 0.34,
+      wireframe: wireframeMode,
+    });
+    const treadMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      metalness: 0.5,
+      roughness: 0.62,
+      wireframe: wireframeMode,
+    });
+    const colStdMat = new THREE.MeshStandardMaterial({
+      color: baseMetalCol,
+      metalness: 0.75,
+      roughness: 0.32,
+      wireframe: wireframeMode,
+    });
+
+    const addBar3D = (p1: THREE.Vector3, p2: THREE.Vector3, r: number, mat: THREE.Material) => {
+      const vec = new THREE.Vector3().subVectors(p2, p1);
+      const len = vec.length();
+      if (len < 0.01) return;
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat);
+      mesh.position.copy(p1).addScaledVector(vec, 0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vec.clone().normalize());
+      mesh.castShadow = true;
+      platformGroup.add(mesh);
+    };
+
+    const collarGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.014, 10);
+    const knobGeo = new THREE.SphereGeometry(0.024, 10, 8);
+    const addSketchRail3D = (
+      wx1: number,
+      y1: number,
+      wz1: number,
+      wx2: number,
+      y2: number,
+      wz2: number,
+      includeToe = true
+    ) => {
+      const p1 = new THREE.Vector3(to3X(wx1), y1, to3Z(wz1));
+      const p2 = new THREE.Vector3(to3X(wx2), y2, to3Z(wz2));
+      const len = p1.distanceTo(p2);
+      if (len < 0.06) return;
+      const posts = Math.max(2, Math.ceil(len / 1.25) + 1);
+      for (let pi = 0; pi < posts; pi++) {
+        const tp = pi / (posts - 1);
+        const pt = new THREE.Vector3().lerpVectors(p1, p2, tp);
+        addBar3D(pt, new THREE.Vector3(pt.x, pt.y + railH, pt.z), 0.02, railMat);
+        const collar = new THREE.Mesh(collarGeo, darkSteelMat);
+        collar.position.set(pt.x, pt.y + 0.007, pt.z);
+        platformGroup.add(collar);
+        if (pi === 0 || pi === posts - 1) {
+          const topKnob = new THREE.Mesh(knobGeo, railMat);
+          topKnob.position.set(pt.x, pt.y + railH, pt.z);
+          platformGroup.add(topKnob);
+          const midKnob = new THREE.Mesh(knobGeo, railMat);
+          midKnob.scale.setScalar(0.78);
+          midKnob.position.set(pt.x, pt.y + railH * 0.5, pt.z);
+          platformGroup.add(midKnob);
+        }
+      }
+      addBar3D(
+        new THREE.Vector3(p1.x, p1.y + railH, p1.z),
+        new THREE.Vector3(p2.x, p2.y + railH, p2.z),
+        0.022,
+        railMat
+      );
+      addBar3D(
+        new THREE.Vector3(p1.x, p1.y + railH * 0.5, p1.z),
+        new THREE.Vector3(p2.x, p2.y + railH * 0.5, p2.z),
+        0.016,
+        railMat
+      );
+      if (includeToe && Math.abs(y2 - y1) < 0.15) {
+        const pToe1 = new THREE.Vector3(p1.x, p1.y + 0.06, p1.z);
+        const pToe2 = new THREE.Vector3(p2.x, p2.y + 0.06, p2.z);
+        const toeVec = new THREE.Vector3().subVectors(pToe2, pToe1);
+        const horizLen = toeVec.length();
+        if (horizLen > 0.05) {
+          const toe = new THREE.Mesh(new THREE.BoxGeometry(horizLen, 0.10, 0.014), railMat);
+          toe.position.copy(pToe1).addScaledVector(toeVec, 0.5);
+          toe.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), toeVec.clone().normalize());
+          platformGroup.add(toe);
+        }
+      }
+    };
+
+    const addSketchTiltedStringer = (botPt: THREE.Vector3, topPt: THREE.Vector3) => {
+      const dir = new THREE.Vector3().subVectors(topPt, botPt);
+      const len = dir.length();
+      if (len < 0.05) return;
+      const xAxis = dir.clone().normalize();
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      const zAxis = new THREE.Vector3().crossVectors(xAxis, worldUp).normalize();
+      if (zAxis.lengthSq() < 0.001) zAxis.set(0, 0, 1);
+      const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+      const rotMat = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+
+      const webMesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.042), strMat);
+      webMesh.position.copy(botPt).addScaledVector(dir, 0.5).addScaledVector(yAxis, -0.025);
+      webMesh.quaternion.setFromRotationMatrix(rotMat);
+      webMesh.castShadow = true;
+      platformGroup.add(webMesh);
+    };
+
+    const addSketchStairFlight = (
+      topWX: number,
+      topWZ: number,
+      yTop: number,
+      botWX: number,
+      botWZ: number,
+      yBot: number,
+      flightW: number,
+      stepCount: number,
+      addGroundPad: boolean
+    ) => {
+      const dx = botWX - topWX;
+      const dz = botWZ - topWZ;
+      const runLen = Math.hypot(dx, dz) || 1;
+      const dirX = dx / runLen;
+      const dirZ = dz / runLen;
+      const perpX = -dirZ;
+      const perpZ = dirX;
+      const flightYaw = -Math.atan2(dirZ, dirX);
+
+      [-flightW / 2, flightW / 2].forEach((off) => {
+        const topPt = new THREE.Vector3(to3X(topWX + perpX * off), yTop - 0.025, to3Z(topWZ + perpZ * off));
+        const botPt = new THREE.Vector3(to3X(botWX + perpX * off), yBot, to3Z(botWZ + perpZ * off));
+        addSketchTiltedStringer(botPt, topPt);
+        if (addGroundPad) {
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.024, 0.18), darkSteelMat);
+          pad.position.set(botPt.x, 0.012, botPt.z);
+          platformGroup.add(pad);
+        }
+      });
+
+      const treadDepth = Math.max(0.20, Math.min(0.30, (results.stairStepGoingMm / 1000) * 1.04));
+      const innerW = Math.max(0.3, flightW - 0.045);
+      const treadGeo = new THREE.BoxGeometry(treadDepth, 0.03, innerW);
+      const nosingGeo = new THREE.BoxGeometry(0.024, 0.01, innerW - 0.01);
+      for (let k = 1; k <= stepCount; k++) {
+        const frac = (k - 0.5) / stepCount;
+        const tx = to3X(topWX + dirX * runLen * frac);
+        const tz = to3Z(topWZ + dirZ * runLen * frac);
+        const ty = yBot + (yTop - yBot) * (1 - frac);
+        const tread = new THREE.Mesh(treadGeo, treadMat);
+        tread.position.set(tx, ty, tz);
+        tread.rotation.y = flightYaw;
+        platformGroup.add(tread);
+        const nosing = new THREE.Mesh(nosingGeo, railMat);
+        nosing.position.set(
+          tx + dirX * (treadDepth * 0.5 - 0.012),
+          ty + 0.017,
+          tz + dirZ * (treadDepth * 0.5 - 0.012)
+        );
+        nosing.rotation.y = flightYaw;
+        platformGroup.add(nosing);
+      }
+
+      if (inputs.includeHandrails) {
+        [-flightW / 2, flightW / 2].forEach((off) => {
+          addSketchRail3D(
+            botWX + perpX * off,
+            yBot,
+            botWZ + perpZ * off,
+            topWX + perpX * off,
+            yTop,
+            topWZ + perpZ * off,
+            false
+          );
+        });
+      }
+    };
+
+    const addSketchLandingCol = (wx: number, wz: number, topY: number) => {
+      const colH = Math.max(0.15, topY - 0.028);
+      const cMesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, colH, 0.09), colStdMat);
+      cMesh.position.set(to3X(wx), colH / 2, to3Z(wz));
+      cMesh.castShadow = true;
+      platformGroup.add(cMesh);
+      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.024, 0.20), darkSteelMat);
+      bp.position.set(to3X(wx), 0.012, to3Z(wz));
+      platformGroup.add(bp);
+    };
+
+    const addSketchOrientedLanding = (
+      ox: number,
+      oz: number,
+      uX: number,
+      uZ: number,
+      nX: number,
+      nZ: number,
+      u0: number,
+      u1: number,
+      n0: number,
+      n1: number,
+      topY: number
+    ) => {
+      const lenU = Math.max(0.2, Math.abs(u1 - u0));
+      const lenN = Math.max(0.2, Math.abs(n1 - n0));
+      const uMid = (u0 + u1) / 2;
+      const nMid = (n0 + n1) / 2;
+      const cxW = ox + uX * uMid + nX * nMid;
+      const czW = oz + uZ * uMid + nZ * nMid;
+      const yaw = -Math.atan2(uZ, uX);
+
+      const deckSlab = new THREE.Mesh(new THREE.BoxGeometry(lenU, 0.028, lenN), deckMat);
+      deckSlab.position.set(to3X(cxW), topY + 0.014, to3Z(czW));
+      deckSlab.rotation.y = yaw;
+      platformGroup.add(deckSlab);
+
+      const subMesh = new THREE.Mesh(new THREE.BoxGeometry(lenU * 0.96, 0.08, lenN * 0.94), darkSteelMat);
+      subMesh.position.set(to3X(cxW), topY - 0.04, to3Z(czW));
+      subMesh.rotation.y = yaw;
+      platformGroup.add(subMesh);
+    };
 
     // Polygon deck shape (x, -z so rotateX(-PI/2) maps to (x, 0, z))
     const deckShape = new THREE.Shape();
@@ -612,6 +837,427 @@ export const SketchFrame3DViewport: React.FC<SketchFrame3DViewportProps> = ({
     });
     deckGeo.rotateX(-Math.PI / 2);
 
+    const resolvedServed = resolveServedStories(stories, inputs.stairServedStories);
+    const maxServedStory = Math.max(...resolvedServed);
+    const activeMultiMode: MultiLevelStairStyle =
+      maxServedStory > 1 ? inputs.stairMultiLevelMode || 'wrap_around' : 'straight_continuous';
+    const wrapDir = inputs.stairWrapDirection || 'ccw';
+    const storyEdgeGates: Record<number, { edgeIdx: number; tMin: number; tMax: number }[]> = {};
+    const addEdgeGate = (sNum: number, edgeIdx: number, tA: number, tB: number) => {
+      if (!resolvedServed.includes(sNum)) return;
+      const tMin = Math.max(0, Math.min(1, Math.min(tA, tB)));
+      const tMax = Math.max(0, Math.min(1, Math.max(tA, tB)));
+      if (tMax - tMin < 0.05) return;
+      if (!storyEdgeGates[sNum]) storyEdgeGates[sNum] = [];
+      storyEdgeGates[sNum].push({ edgeIdx, tMin, tMax });
+    };
+
+    const run = Math.max(0.8, results.stairHorizontalRunMeters);
+    const stairW = Math.max(0.65, inputs.stairWidthMeters || 1.0);
+    const nSteps = Math.max(2, results.stairNumberOfSteps);
+
+    if (pts.length >= 3) {
+      let signed = 0;
+      for (let k = 0; k < pts.length; k++) {
+        const p1 = pts[k];
+        const p2 = pts[(k + 1) % pts.length];
+        signed += p1.x * p2.z - p2.x * p1.z;
+      }
+      const polySign = signed >= 0 ? 1 : -1;
+
+      const getEdgeVectors = (eIdx: number) => {
+        const ea = pts[eIdx];
+        const eb = pts[(eIdx + 1) % pts.length];
+        const dx = eb.x - ea.x;
+        const dz = eb.z - ea.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const tanX = dx / len;
+        const tanZ = dz / len;
+        const outX = tanZ * polySign;
+        const outZ = -tanX * polySign;
+        return { ea, eb, len, tanX, tanZ, outX, outZ };
+      };
+
+      if (maxServedStory === 1) {
+        const ev = getEdgeVectors(stIdx);
+        const gateFrac = Math.min(0.85, Math.max(0.7, stairW) / ev.len);
+        addEdgeGate(1, stIdx, 0.5 - gateFrac / 2, 0.5 + gateFrac / 2);
+        const midX = (ev.ea.x + ev.eb.x) / 2;
+        const midZ = (ev.ea.z + ev.eb.z) / 2;
+        addSketchStairFlight(
+          midX,
+          midZ,
+          Hy + 0.028,
+          midX + ev.outX * run,
+          midZ + ev.outZ * run,
+          0.028,
+          Math.min(stairW, Math.max(0.6, ev.len - 0.12)),
+          nSteps,
+          true
+        );
+      } else if (activeMultiMode === 'wrap_around') {
+        // March polygon edges in CCW or CW wrap order
+        const forwardMarchesCCW = signed < 0;
+        const stepDelta =
+          (wrapDir === 'ccw' && forwardMarchesCCW) || (wrapDir === 'cw' && !forwardMarchesCCW)
+            ? 1
+            : -1;
+        const nEdges = pts.length;
+        const walkStrip = stairW + 0.08;
+        let nextStartOffset = 0;
+
+        for (let s = 1; s <= maxServedStory; s++) {
+          const eIdx = ((stIdx + stepDelta * (s - 1)) % nEdges + nEdges) % nEdges;
+          const nextEIdx = ((eIdx + stepDelta) % nEdges + nEdges) % nEdges;
+          const ev = getEdgeVectors(eIdx);
+          const nextEv = getEdgeVectors(nextEIdx);
+          const travelForward = stepDelta === 1;
+          const uDirX = travelForward ? ev.tanX : -ev.tanX;
+          const uDirZ = travelForward ? ev.tanZ : -ev.tanZ;
+          const originPt = travelForward ? ev.ea : ev.eb;
+
+          const nextUDirX = travelForward ? nextEv.tanX : -nextEv.tanX;
+          const nextUDirZ = travelForward ? nextEv.tanZ : -nextEv.tanZ;
+          const nextOriginPt = travelForward ? nextEv.ea : nextEv.eb;
+
+          const topY = s * Hy + 0.028;
+          const botY = s === 1 ? 0.028 : (s - 1) * Hy + 0.028;
+          const midN = 0.04 + stairW / 2;
+          const vestLen = Math.min(1.0, Math.max(0.82, stairW));
+
+          const uFlightTop =
+            s === 1
+              ? Math.max(0.25, ev.len - vestLen)
+              : nextStartOffset + run;
+          const uFlightBot = s === 1 ? uFlightTop - run : nextStartOffset;
+
+          const topWX = originPt.x + uDirX * uFlightTop + ev.outX * midN;
+          const topWZ = originPt.z + uDirZ * uFlightTop + ev.outZ * midN;
+          const botWX = originPt.x + uDirX * uFlightBot + ev.outX * midN;
+          const botWZ = originPt.z + uDirZ * uFlightBot + ev.outZ * midN;
+          addSketchStairFlight(topWX, topWZ, topY, botWX, botWZ, botY, stairW, nSteps, s === 1);
+
+          const hasNext = s < maxServedStory;
+          const remOnEd = ev.len - uFlightTop;
+
+          const ptL = (uV: number, nV: number): [number, number] => [
+            originPt.x + uDirX * uV + ev.outX * nV,
+            originPt.z + uDirZ * uV + ev.outZ * nV,
+          ];
+          const ptNextL = (uV: number, nV: number): [number, number] => [
+            nextOriginPt.x + nextUDirX * uV + nextEv.outX * nV,
+            nextOriginPt.z + nextUDirZ * uV + nextEv.outZ * nV,
+          ];
+
+          if (remOnEd >= 0.75) {
+            const gLen = Math.min(remOnEd, Math.max(0.85, stairW));
+            const uGateA = uFlightTop;
+            const uGateB = Math.min(ev.len, uGateA + gLen);
+            const uLandEnd = ev.len + (hasNext ? walkStrip : 0);
+
+            addSketchOrientedLanding(
+              originPt.x,
+              originPt.z,
+              uDirX,
+              uDirZ,
+              ev.outX,
+              ev.outZ,
+              uFlightTop,
+              uLandEnd,
+              0,
+              walkStrip,
+              s * Hy
+            );
+
+            [uFlightTop + 0.06, uLandEnd - 0.06].forEach((uc) => {
+              const [lx, lz] = ptL(uc, walkStrip - 0.06);
+              addSketchLandingCol(lx, lz, s * Hy);
+            });
+
+            if (resolvedServed.includes(s) && uGateB - uGateA > 0.35) {
+              const tA = travelForward ? uGateA / ev.len : 1 - uGateB / ev.len;
+              const tB = travelForward ? uGateB / ev.len : 1 - uGateA / ev.len;
+              addEdgeGate(s, eIdx, tA, tB);
+            }
+
+            if (inputs.includeHandrails) {
+              const [ox1, oz1] = ptL(uFlightTop + 0.02, walkStrip - 0.03);
+              const [ox2, oz2] = ptL(uLandEnd - 0.02, walkStrip - 0.03);
+              addSketchRail3D(ox1, topY, oz1, ox2, topY, oz2);
+
+              const [fx1, fz1] = ptL(uLandEnd - 0.02, 0.02);
+              const [fx2, fz2] = ptL(uLandEnd - 0.02, walkStrip - 0.03);
+              addSketchRail3D(fx1, topY, fz1, fx2, topY, fz2);
+            }
+
+            nextStartOffset = 0;
+          } else {
+            // Wrap landing & access gate around corner onto `nextEIdx`
+            const overPastCorner = Math.max(0, -remOnEd);
+            const uOuterEnd = ev.len + overPastCorner + walkStrip;
+
+            addSketchOrientedLanding(
+              originPt.x,
+              originPt.z,
+              uDirX,
+              uDirZ,
+              ev.outX,
+              ev.outZ,
+              uFlightTop,
+              uOuterEnd,
+              0,
+              walkStrip,
+              s * Hy
+            );
+
+            [uFlightTop + 0.06, uOuterEnd - 0.06].forEach((uc) => {
+              const [lx, lz] = ptL(uc, walkStrip - 0.06);
+              addSketchLandingCol(lx, lz, s * Hy);
+            });
+
+            const nextGateW = Math.min(nextEv.len * 0.78, Math.max(0.90, stairW));
+            const padOuterN = walkStrip + overPastCorner;
+            const needCornerPad = resolvedServed.includes(s) || hasNext;
+
+            if (needCornerPad) {
+              addSketchOrientedLanding(
+                nextOriginPt.x,
+                nextOriginPt.z,
+                nextUDirX,
+                nextUDirZ,
+                nextEv.outX,
+                nextEv.outZ,
+                0,
+                nextGateW,
+                0,
+                padOuterN,
+                s * Hy
+              );
+              const [pcx, pcz] = ptNextL(nextGateW - 0.06, padOuterN - 0.06);
+              addSketchLandingCol(pcx, pcz, s * Hy);
+
+              if (resolvedServed.includes(s)) {
+                const tA = travelForward ? 0 : 1 - nextGateW / nextEv.len;
+                const tB = travelForward ? nextGateW / nextEv.len : 1;
+                addEdgeGate(s, nextEIdx, tA, tB);
+              }
+            }
+
+            if (inputs.includeHandrails) {
+              const [ox1, oz1] = ptL(uFlightTop + 0.02, walkStrip - 0.03);
+              const [ox2, oz2] = ptL(uOuterEnd - 0.02, walkStrip - 0.03);
+              addSketchRail3D(ox1, topY, oz1, ox2, topY, oz2);
+
+              const [fx1, fz1] = ptL(uOuterEnd - 0.02, 0.02);
+              const [fx2, fz2] = ptL(uOuterEnd - 0.02, walkStrip - 0.03);
+              addSketchRail3D(fx1, topY, fz1, fx2, topY, fz2);
+
+              if (needCornerPad) {
+                const padOuterRailN = padOuterN - 0.03;
+                const [bx1, bz1] = ptNextL(0.02, padOuterRailN);
+                const [bx2, bz2] = ptNextL(nextGateW - 0.02, padOuterRailN);
+                addSketchRail3D(bx1, topY, bz1, bx2, topY, bz2);
+
+                if (overPastCorner > 0.08) {
+                  const [wx1, wz1] = ptNextL(0.02, 0.02);
+                  const [wx2, wz2] = ptNextL(0.02, overPastCorner);
+                  addSketchRail3D(wx1, topY, wz1, wx2, topY, wz2);
+                }
+
+                if (hasNext) {
+                  if (padOuterRailN - walkStrip > 0.08) {
+                    const [nx1, nz1] = ptNextL(nextGateW - 0.02, walkStrip);
+                    const [nx2, nz2] = ptNextL(nextGateW - 0.02, padOuterRailN);
+                    addSketchRail3D(nx1, topY, nz1, nx2, topY, nz2);
+                  }
+                } else {
+                  const [nx1, nz1] = ptNextL(nextGateW - 0.02, 0.02);
+                  const [nx2, nz2] = ptNextL(nextGateW - 0.02, padOuterRailN);
+                  addSketchRail3D(nx1, topY, nz1, nx2, topY, nz2);
+                }
+              }
+            }
+
+            nextStartOffset = hasNext ? nextGateW : 0;
+          }
+        }
+      } else if (activeMultiMode === 'switchback_tower') {
+        const ev = getEdgeVectors(stIdx);
+        const laneGap = 0.14;
+        const towerW = Math.max(stairW * 2 + laneGap, 1.5);
+        const landD_sw = Math.max(0.95, stairW + 0.08);
+        const halfRun = Math.max(0.95, run * 0.54);
+        const halfLandD = Math.max(0.90, stairW + 0.05);
+        const halfSteps = Math.max(2, Math.ceil(nSteps / 2));
+        const laneOff = stairW / 2 + laneGap / 2;
+        const midX = (ev.ea.x + ev.eb.x) / 2;
+        const midZ = (ev.ea.z + ev.eb.z) / 2;
+
+        const ptTw = (uOff: number, nDist: number): [number, number] => [
+          midX + ev.tanX * uOff + ev.outX * nDist,
+          midZ + ev.tanZ * uOff + ev.outZ * nDist,
+        ];
+
+        [-towerW / 2 + 0.05, towerW / 2 - 0.05].forEach((uC) => {
+          [landD_sw - 0.05, landD_sw + halfRun + 0.05, landD_sw + halfRun + halfLandD - 0.05].forEach((nC) => {
+            const [cxW, czW] = ptTw(uC, nC);
+            addSketchLandingCol(cxW, czW, maxServedStory * Hy);
+          });
+        });
+
+        const gateFrac = towerW >= ev.len - 0.16 ? 1 : Math.min(0.95, towerW / ev.len);
+        for (let s = 1; s <= maxServedStory; s++) {
+          const prevY = s === 1 ? 0.028 : (s - 1) * Hy + 0.028;
+          const halfY = (s - 0.5) * Hy + 0.028;
+          const topY = s * Hy + 0.028;
+
+          addSketchOrientedLanding(midX, midZ, ev.tanX, ev.tanZ, ev.outX, ev.outZ, -towerW / 2, towerW / 2, 0, landD_sw, s * Hy);
+          addSketchOrientedLanding(
+            midX,
+            midZ,
+            ev.tanX,
+            ev.tanZ,
+            ev.outX,
+            ev.outZ,
+            -towerW / 2,
+            towerW / 2,
+            landD_sw + halfRun,
+            landD_sw + halfRun + halfLandD,
+            (s - 0.5) * Hy
+          );
+
+          const [lTopX, lTopZ] = ptTw(-laneOff, landD_sw + halfRun);
+          const [lBotX, lBotZ] = ptTw(-laneOff, landD_sw);
+          addSketchStairFlight(lTopX, lTopZ, halfY, lBotX, lBotZ, prevY, stairW, halfSteps, s === 1);
+
+          const [uTopX, uTopZ] = ptTw(laneOff, landD_sw);
+          const [uBotX, uBotZ] = ptTw(laneOff, landD_sw + halfRun);
+          addSketchStairFlight(uTopX, uTopZ, topY, uBotX, uBotZ, halfY, stairW, halfSteps, false);
+
+          if (resolvedServed.includes(s)) {
+            addEdgeGate(s, stIdx, 0.5 - gateFrac / 2, 0.5 + gateFrac / 2);
+          }
+
+          if (inputs.includeHandrails) {
+            const [s1x, s1z] = ptTw(-towerW / 2 + 0.02, 0.02);
+            const [s2x, s2z] = ptTw(-towerW / 2 + 0.02, landD_sw - 0.02);
+            const [s3x, s3z] = ptTw(towerW / 2 - 0.02, 0.02);
+            const [s4x, s4z] = ptTw(towerW / 2 - 0.02, landD_sw - 0.02);
+            addSketchRail3D(s1x, topY, s1z, s2x, topY, s2z);
+            addSketchRail3D(s3x, topY, s3z, s4x, topY, s4z);
+            if (s === maxServedStory) {
+              const [mx, mz] = ptTw(0, landD_sw - 0.02);
+              addSketchRail3D(s2x, topY, s2z, mx, topY, mz);
+            }
+            if (!resolvedServed.includes(s)) {
+              addSketchRail3D(s1x, topY, s1z, s3x, topY, s3z);
+            }
+
+            const [h1x, h1z] = ptTw(-towerW / 2 + 0.02, landD_sw + halfRun + 0.02);
+            const [h2x, h2z] = ptTw(-towerW / 2 + 0.02, landD_sw + halfRun + halfLandD - 0.03);
+            const [h3x, h3z] = ptTw(towerW / 2 - 0.02, landD_sw + halfRun + halfLandD - 0.03);
+            const [h4x, h4z] = ptTw(towerW / 2 - 0.02, landD_sw + halfRun + 0.02);
+            addSketchRail3D(h1x, halfY, h1z, h2x, halfY, h2z);
+            addSketchRail3D(h2x, halfY, h2z, h3x, halfY, h3z);
+            addSketchRail3D(h4x, halfY, h4z, h3x, halfY, h3z);
+          }
+        }
+      } else {
+        // 'straight_continuous' along edge stIdx
+        const ev = getEdgeVectors(stIdx);
+        const landSegLen = Math.max(0.90, stairW);
+        const walkStrip = stairW + 0.08;
+        const midN = 0.04 + stairW / 2;
+        const totalSeq = maxServedStory * (run + landSegLen);
+        const seqStartU = totalSeq <= ev.len ? 0 : -Math.max(0, Math.min(run * 0.75, ev.len * 0.15));
+
+        for (let s = 1; s <= maxServedStory; s++) {
+          const topY = s * Hy + 0.028;
+          const botY = s === 1 ? 0.028 : (s - 1) * Hy + 0.028;
+          const uBot = seqStartU + (s - 1) * (run + landSegLen);
+          const uTop = uBot + run;
+          const uEnd = uTop + landSegLen;
+
+          const topWX = ev.ea.x + ev.tanX * uTop + ev.outX * midN;
+          const topWZ = ev.ea.z + ev.tanZ * uTop + ev.outZ * midN;
+          const botWX = ev.ea.x + ev.tanX * uBot + ev.outX * midN;
+          const botWZ = ev.ea.z + ev.tanZ * uBot + ev.outZ * midN;
+          addSketchStairFlight(topWX, topWZ, topY, botWX, botWZ, botY, stairW, nSteps, s === 1);
+
+          addSketchOrientedLanding(ev.ea.x, ev.ea.z, ev.tanX, ev.tanZ, ev.outX, ev.outZ, uTop, uEnd, 0, walkStrip, s * Hy);
+          [uTop + 0.06, uEnd - 0.06].forEach((uc) => {
+            addSketchLandingCol(ev.ea.x + ev.tanX * uc + ev.outX * (walkStrip - 0.06), ev.ea.z + ev.tanZ * uc + ev.outZ * (walkStrip - 0.06), s * Hy);
+          });
+
+          const ovMin = Math.max(0, uTop);
+          const ovMax = Math.min(ev.len, uEnd);
+          const fitsGateDirectly = ovMax - ovMin >= 0.35;
+          const uBridgeMin = Math.max(0, ev.len - Math.max(0.90, stairW));
+          const needsReturnBridge = resolvedServed.includes(s) && !fitsGateDirectly && uTop >= ev.len - 0.35;
+
+          if (resolvedServed.includes(s) && fitsGateDirectly) {
+            addEdgeGate(s, stIdx, ovMin / ev.len, ovMax / ev.len);
+          }
+
+          if (needsReturnBridge) {
+            addSketchOrientedLanding(ev.ea.x, ev.ea.z, ev.tanX, ev.tanZ, ev.outX, ev.outZ, uBridgeMin, uEnd, walkStrip, walkStrip * 2, s * Hy);
+            addSketchOrientedLanding(ev.ea.x, ev.ea.z, ev.tanX, ev.tanZ, ev.outX, ev.outZ, uBridgeMin, ev.len, 0, walkStrip, s * Hy);
+            [uBridgeMin + 0.06, uEnd - 0.06].forEach((uc) => {
+              addSketchLandingCol(ev.ea.x + ev.tanX * uc + ev.outX * (walkStrip * 2 - 0.06), ev.ea.z + ev.tanZ * uc + ev.outZ * (walkStrip * 2 - 0.06), s * Hy);
+            });
+            addEdgeGate(s, stIdx, uBridgeMin / ev.len, 1);
+
+            if (inputs.includeHandrails) {
+              const outBridgeN = walkStrip * 2 - 0.03;
+              const ro1 = ev.ea.x + ev.tanX * (uBridgeMin + 0.02) + ev.outX * outBridgeN;
+              const rz1 = ev.ea.z + ev.tanZ * (uBridgeMin + 0.02) + ev.outZ * outBridgeN;
+              const ro2 = ev.ea.x + ev.tanX * (uEnd - 0.02) + ev.outX * outBridgeN;
+              const rz2 = ev.ea.z + ev.tanZ * (uEnd - 0.02) + ev.outZ * outBridgeN;
+              addSketchRail3D(ro1, topY, rz1, ro2, topY, rz2);
+              const rb1 = ev.ea.x + ev.tanX * (uBridgeMin + 0.02) + ev.outX * 0.02;
+              const rbz1 = ev.ea.z + ev.tanZ * (uBridgeMin + 0.02) + ev.outZ * 0.02;
+              addSketchRail3D(rb1, topY, rbz1, ro1, topY, rz1);
+              const re1 = ev.ea.x + ev.tanX * (uEnd - 0.02) + ev.outX * (walkStrip - 0.03);
+              const rez1 = ev.ea.z + ev.tanZ * (uEnd - 0.02) + ev.outZ * (walkStrip - 0.03);
+              addSketchRail3D(re1, topY, rez1, ro2, topY, rz2);
+              const ri1 = ev.ea.x + ev.tanX * ev.len + ev.outX * (walkStrip - 0.03);
+              const riz1 = ev.ea.z + ev.tanZ * ev.len + ev.outZ * (walkStrip - 0.03);
+              const ri2 = ev.ea.x + ev.tanX * (uTop + 0.02) + ev.outX * (walkStrip - 0.03);
+              const riz2 = ev.ea.z + ev.tanZ * (uTop + 0.02) + ev.outZ * (walkStrip - 0.03);
+              addSketchRail3D(ri1, topY, riz1, ri2, topY, riz2);
+            }
+          }
+
+          if (inputs.includeHandrails) {
+            if (!needsReturnBridge) {
+              const ox1 = ev.ea.x + ev.tanX * (uTop + 0.02) + ev.outX * (walkStrip - 0.03);
+              const oz1 = ev.ea.z + ev.tanZ * (uTop + 0.02) + ev.outZ * (walkStrip - 0.03);
+              const ox2 = ev.ea.x + ev.tanX * (uEnd - 0.02) + ev.outX * (walkStrip - 0.03);
+              const oz2 = ev.ea.z + ev.tanZ * (uEnd - 0.02) + ev.outZ * (walkStrip - 0.03);
+              addSketchRail3D(ox1, topY, oz1, ox2, topY, oz2);
+            }
+            if (s === maxServedStory) {
+              const ex1 = ev.ea.x + ev.tanX * (uEnd - 0.02) + ev.outX * 0.02;
+              const ez1 = ev.ea.z + ev.tanZ * (uEnd - 0.02) + ev.outZ * 0.02;
+              const ox2 = ev.ea.x + ev.tanX * (uEnd - 0.02) + ev.outX * (walkStrip - 0.03);
+              const oz2 = ev.ea.z + ev.tanZ * (uEnd - 0.02) + ev.outZ * (walkStrip - 0.03);
+              addSketchRail3D(ex1, topY, ez1, ox2, topY, oz2);
+            }
+            if (!resolvedServed.includes(s) || needsReturnBridge) {
+              const innerStartU = needsReturnBridge ? Math.max(uTop + 0.02, ev.len) : uTop + 0.02;
+              if (uEnd - 0.02 - innerStartU > 0.1) {
+                const ix1 = ev.ea.x + ev.tanX * innerStartU + ev.outX * 0.03;
+                const iz1 = ev.ea.z + ev.tanZ * innerStartU + ev.outZ * 0.03;
+                const ix2 = ev.ea.x + ev.tanX * (uEnd - 0.02) + ev.outX * 0.03;
+                const iz2 = ev.ea.z + ev.tanZ * (uEnd - 0.02) + ev.outZ * 0.03;
+                addSketchRail3D(ix1, topY, iz1, ix2, topY, iz2);
+              }
+            }
+          }
+        }
+      }
+    }
+
     for (let s = 1; s <= stories; s++) {
       const yDeck = s * Hy;
 
@@ -635,53 +1281,35 @@ export const SketchFrame3DViewport: React.FC<SketchFrame3DViewportProps> = ({
       platformGroup.add(deckMesh);
       structuralPickMeshes.push(deckMesh);
 
-      // Perimeter handrails
+      // Clean tubular perimeter handrails opening ONLY at served gates on story `s`
       if (inputs.includeHandrails) {
+        const gatesForStory = storyEdgeGates[s] || [];
         for (let i = 0; i < pts.length; i++) {
           const a = pts[i];
           const b = pts[(i + 1) % pts.length];
           const edgeLen = Math.hypot(b.x - a.x, b.z - a.z);
           if (edgeLen < 0.25) continue;
 
-          // If this is the stair entry edge on story 1, leave a clear stair gate gap
-          const hasStairGap = i === stIdx && s === 1;
-          const gateWidth = Math.min(edgeLen * 0.85, Math.max(0.7, inputs.stairWidthMeters || 1.0));
-          const gapFrac = hasStairGap ? gateWidth / edgeLen : 0;
+          const edgeGaps = gatesForStory
+            .filter((g) => g.edgeIdx === i)
+            .map((g): [number, number] => [g.tMin, g.tMax])
+            .sort((g1, g2) => g1[0] - g2[0]);
 
-          const segmentsToRail: [number, number][] =
-            hasStairGap && gapFrac < 0.9
-              ? [
-                  [0, 0.5 - gapFrac / 2],
-                  [0.5 + gapFrac / 2, 1],
-                ]
-              : hasStairGap
-              ? []
-              : [[0, 1]];
+          const segmentsToRail: [number, number][] = [];
+          let curT = 0;
+          for (const [g0, g1] of edgeGaps) {
+            if (g0 - curT > 0.04) segmentsToRail.push([curT, g0]);
+            curT = Math.max(curT, g1);
+          }
+          if (1 - curT > 0.04) segmentsToRail.push([curT, 1]);
 
           segmentsToRail.forEach(([t0, t1]) => {
-            if (t1 - t0 < 0.05) return;
+            if (t1 - t0 < 0.04) return;
             const sx1 = a.x + t0 * (b.x - a.x);
             const sz1 = a.z + t0 * (b.z - a.z);
             const sx2 = a.x + t1 * (b.x - a.x);
             const sz2 = a.z + t1 * (b.z - a.z);
-
-            addBeamAlong2D(sx1, sz1, sx2, sz2, yDeck + railH, 0.042, 0.042, 0xeab308);
-            addBeamAlong2D(sx1, sz1, sx2, sz2, yDeck + railH * 0.5, 0.032, 0.032, 0xeab308);
-            addBeamAlong2D(sx1, sz1, sx2, sz2, yDeck + 0.08, 0.02, 0.1, 0xfacc15);
-
-            const segLen = Math.hypot(sx2 - sx1, sz2 - sz1);
-            const posts = Math.max(2, Math.ceil(segLen / 1.2) + 1);
-            for (let pi = 0; pi < posts; pi++) {
-              const tp = pi / (posts - 1);
-              const px = sx1 + tp * (sx2 - sx1);
-              const pz = sz1 + tp * (sz2 - sz1);
-              const post = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.022, 0.022, railH, 8),
-                railMat
-              );
-              post.position.set(to3X(px), yDeck + railH / 2, to3Z(pz));
-              platformGroup.add(post);
-            }
+            addSketchRail3D(sx1, yDeck + 0.028, sz1, sx2, yDeck + 0.028, sz2);
           });
         }
       }
@@ -710,78 +1338,6 @@ export const SketchFrame3DViewport: React.FC<SketchFrame3DViewportProps> = ({
         platformGroup.add(box);
       }
     });
-
-    // 4. Staircase Extending Outward Perpendicular to Active Stair Edge
-    if (pts.length >= 3) {
-      const a = pts[stIdx];
-      const b = pts[(stIdx + 1) % pts.length];
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const len = Math.hypot(dx, dz) || 1;
-      let signed = 0;
-      for (let k = 0; k < pts.length; k++) {
-        const p1 = pts[k];
-        const p2 = pts[(k + 1) % pts.length];
-        signed += p1.x * p2.z - p2.x * p1.z;
-      }
-      const sign = signed >= 0 ? 1 : -1;
-      const outX = (dz / len) * sign;
-      const outZ = (-dx / len) * sign;
-      const tanX = dx / len;
-      const tanZ = dz / len;
-
-      const midX = (a.x + b.x) / 2;
-      const midZ = (a.z + b.z) / 2;
-      const run = Math.max(0.8, results.stairHorizontalRunMeters);
-      const stairW = Math.max(0.7, inputs.stairWidthMeters || 1.0);
-      const strLen = Math.hypot(Hy, run);
-      const pitch = Math.atan2(Hy, run);
-      const yaw = Math.atan2(outX, outZ);
-
-      const stairGrp = new THREE.Group();
-      stairGrp.position.set(to3X(midX), 0, to3Z(midZ));
-      stairGrp.rotation.y = yaw;
-
-      const strMat = new THREE.MeshStandardMaterial({
-        color: baseMetalCol,
-        metalness: 0.72,
-        roughness: 0.34,
-        wireframe: wireframeMode,
-      });
-
-      [-stairW / 2, stairW / 2].forEach((sx) => {
-        const strMesh = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, strLen), strMat);
-        strMesh.position.set(sx, Hy / 2, run / 2);
-        strMesh.rotation.x = pitch;
-        stairGrp.add(strMesh);
-
-        if (inputs.includeHandrails) {
-          const hrMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, strLen, 8), railMat);
-          hrMesh.position.set(sx, Hy / 2 + 0.92, run / 2);
-          hrMesh.rotation.x = pitch + Math.PI / 2;
-          stairGrp.add(hrMesh);
-        }
-      });
-
-      const nSteps = Math.max(2, results.stairNumberOfSteps);
-      const treadMat = new THREE.MeshStandardMaterial({
-        color: 0x475569,
-        metalness: 0.5,
-        roughness: 0.65,
-        wireframe: wireframeMode,
-      });
-      for (let k = 1; k <= nSteps; k++) {
-        const t = k / (nSteps + 0.5);
-        const tread = new THREE.Mesh(new THREE.BoxGeometry(stairW - 0.05, 0.03, 0.24), treadMat);
-        tread.position.set(0, Hy * (1 - t), run * t);
-        stairGrp.add(tread);
-      }
-
-      // Suppress unused tanX/tanZ warning while ensuring valid coordinate frame
-      if (Math.abs(tanX) + Math.abs(tanZ) > 0) {
-        platformGroup.add(stairGrp);
-      }
-    }
 
     // 5. Equipment Point Load Box & Force Vectors
     if (showVectors && inputs.equipmentPointLoadKg > 0) {

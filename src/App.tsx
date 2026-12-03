@@ -12,7 +12,10 @@ import {
   Laptop,
   FileDown,
   ChevronDown,
-  Flame
+  Flame,
+  Monitor,
+  Sun,
+  Moon
 } from 'lucide-react';
 import {
   ProjectMetadata,
@@ -65,6 +68,7 @@ import { DownloadAppModal } from './components/DownloadAppModal';
 import { SolidWorksIntegration } from './components/SolidWorksIntegration';
 import { MaterialLibrary } from './components/MaterialLibrary';
 import { useOnlineStatus } from './hooks/usePWAInstall';
+import { useThemeMode, ThemeMode } from './hooks/useThemeMode';
 
 const DEFAULT_CUSTOM_SECTIONS: SteelSection[] = [
   {
@@ -118,6 +122,7 @@ export default function App() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingWord, setIsExportingWord] = useState(false);
   const isOnline = useOnlineStatus();
+  const { themeMode, setThemeMode, resolvedTheme } = useThemeMode();
 
   // Photo attachments for calculations and reports (USER REQUESTED FEATURE)
   const [structuralPhoto, setStructuralPhoto] = useState<AttachedPhoto | null>(null);
@@ -969,6 +974,40 @@ export default function App() {
             <Laptop className="w-3.5 h-3.5 text-rose-400" />
             <span className="hidden sm:inline">Open on Any PC</span>
           </button>
+          {/* Theme Mode Selector: System / Light / Dark */}
+          <div
+            role="group"
+            aria-label="Color theme mode"
+            className="hidden sm:inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
+          >
+            {(
+              [
+                { id: 'system', label: 'Auto', title: `Follow system theme (currently ${resolvedTheme})`, Icon: Monitor },
+                { id: 'light', label: 'Light', title: 'Light mode', Icon: Sun },
+                { id: 'dark', label: 'Dark', title: 'Dark mode', Icon: Moon },
+              ] as { id: ThemeMode; label: string; title: string; Icon: typeof Monitor }[]
+            ).map(({ id, label, title, Icon }) => {
+              const active = themeMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={title}
+                  aria-pressed={active}
+                  onClick={() => setThemeMode(id)}
+                  className={`px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer ${
+                    active
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span className="hidden 2xl:inline">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -986,7 +1025,7 @@ export default function App() {
       {/* Offline Alert Strip if disconnected */}
       {!isOnline && (
         <div className="bg-amber-600 text-white text-xs font-semibold py-2 px-6 text-center no-print flex items-center justify-center gap-2 shadow-sm">
-          <span className="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+          <span className="preserve-light w-2 h-2 rounded-full bg-white animate-pulse"></span>
           <span>Offline Mode Active: All Eurocode structural calculations, beam libraries, and document generation continue to operate 100% offline.</span>
         </div>
       )}
@@ -1055,6 +1094,23 @@ export default function App() {
           className={`whitespace-nowrap py-1 ${activeTab === 'library' ? 'text-syspal-red font-bold' : 'text-slate-600'}`}
         >
           Library
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setThemeMode((prev) => (prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'))
+          }
+          className="sm:hidden whitespace-nowrap px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 shrink-0"
+          title={`Theme: ${themeMode}`}
+        >
+          {themeMode === 'system' ? (
+            <Monitor className="w-3.5 h-3.5" />
+          ) : themeMode === 'light' ? (
+            <Sun className="w-3.5 h-3.5" />
+          ) : (
+            <Moon className="w-3.5 h-3.5" />
+          )}
+          <span className="capitalize">{themeMode === 'system' ? 'Auto' : themeMode}</span>
         </button>
       </div>
 

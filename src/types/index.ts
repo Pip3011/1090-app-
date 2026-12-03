@@ -404,6 +404,8 @@ export type StairPlacement = 'front_side' | 'rear_side' | 'left_end' | 'right_en
 export type StairEdgeAlignment = 'center' | 'start' | 'end';
 export type StairFlightDirection = 'straight' | 'turn_neg' | 'turn_pos';
 export type LandingSupportType = 'two_support_legs' | 'cantilever_brackets';
+export type MultiLevelStairStyle = 'wrap_around' | 'switchback_tower' | 'straight_continuous';
+export type StairWrapDirection = 'ccw' | 'cw';
 
 export type RemoteLegShape =
   | 'square_shs'
@@ -546,6 +548,9 @@ export interface AccessPlatform3DInputs {
   topLandingWidthMeters?: number; // Tangential width along platform edge (m)
   landingSupportType: LandingSupportType;
   stairFlightDirection: StairFlightDirection;
+  stairMultiLevelMode?: MultiLevelStairStyle; // Unified multi-story stair layout ('wrap_around' | 'switchback_tower' | 'straight_continuous')
+  stairWrapDirection?: StairWrapDirection; // Wrap direction around platform perimeter ('ccw' | 'cw')
+  stairServedStories?: number[]; // Platform story numbers (1..numberOfStories) served by stair entry gates
   stairWidthMeters: number; // Clear stair width (typically 0.8m - 1.2m)
   stairAngleDeg: number; // Pitch angle (30 to 45 deg per EN ISO 14122-3)
   handrailHeightMeters: number; // Typically 1.10 m per EN ISO 14122-3
@@ -1023,6 +1028,8 @@ export interface AccessPlatform3DResults {
   stairStringerLengthMeters: number;
   effectiveLandingDepthMeters: number;
   effectiveLandingWidthMeters: number;
+  resolvedServedStories?: number[];
+  stairMaxServedStory?: number;
   isStairGeometryCompliant: boolean; // 30-45 deg, 2*R + G check
 
   // 3D Overturning Stability Check
@@ -1111,6 +1118,9 @@ export interface SketchPlatformInputs {
   handrailHeightMeters: number;
   stairWidthMeters: number;
   stairAngleDeg: number;
+  stairMultiLevelMode?: MultiLevelStairStyle;
+  stairWrapDirection?: StairWrapDirection;
+  stairServedStories?: number[];
   deflectionLimitRatio: number;
   baseSupportType: 'bolted_baseplates' | 'heavy_duty_castors';
   cornerCapacityKg: number;
@@ -1192,6 +1202,8 @@ export interface SketchPlatformResults {
   stairStepRiseMm: number;
   stairStepGoingMm: number;
   stairHorizontalRunMeters: number;
+  resolvedServedStories?: number[];
+  stairMaxServedStory?: number;
   isStairGeometryCompliant: boolean;
   overturningMomentKnM: number;
   restoringMomentKnM: number;

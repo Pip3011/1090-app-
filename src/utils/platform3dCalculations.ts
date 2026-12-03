@@ -15,6 +15,21 @@ import { STANDARD_SECTIONS, STEEL_GRADES } from '../data/steelSections';
 import { calculateBaseplateCapacity, evaluateBoltPlateConnection, PLATE_GRADE_SPECS } from './boltPlateCalculations';
 import { applyWeldMappingToNodes, getRecommendedFillerForSteel } from './weldMappingHelpers';
 
+export function resolveServedStories(storiesCount: number, raw?: number[]): number[] {
+  const nStories = Math.max(1, Math.min(6, Math.round(storiesCount || 1)));
+  if (!raw || raw.length === 0) {
+    return Array.from({ length: nStories }, (_, i) => i + 1);
+  }
+  const clean = Array.from(
+    new Set(
+      raw
+        .map((n) => Math.round(n))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= nStories)
+    )
+  ).sort((a, b) => a - b);
+  return clean.length > 0 ? clean : [nStories];
+}
+
 export function resolveHollowBoxSection(
   allSections: SteelSection[],
   fallbackId: string,
@@ -113,6 +128,8 @@ export function calculateAccessPlatform3D(
   const Dz = Math.max(0.8, inputs.platformDepthMeters);
   const Hy = Math.max(0.5, inputs.platformHeightMeters);
   const storiesCount = Math.max(1, Math.min(6, Math.round(inputs.numberOfStories || 1)));
+  const resolvedServedStories = resolveServedStories(storiesCount, inputs.stairServedStories);
+  const stairMaxServedStory = Math.max(...resolvedServedStories);
   const totalPlatformHeightMeters = storiesCount * Hy;
   const grossPlatformAreaM2 = Lx * Dz;
 
@@ -709,9 +726,9 @@ export function calculateAccessPlatform3D(
     ? 2 * stairStringerLengthMeters * 10 * Math.max(0.45, Math.min(1.0, densityFactor))
     : 0;
   const singleStairAssemblyMassKg = stairStringersKg + stairTreadsKg + stairRailsKg;
-  const stairAssemblyMassKg = singleStairAssemblyMassKg * storiesCount;
+  const stairAssemblyMassKg = singleStairAssemblyMassKg * stairMaxServedStory;
 
-  // Optional Top Landing at Step Entry (per story) — Auto-widen when 90° turned to eliminate leg/stair clash
+  // Optional Top Landing at Step Entry (per served story) — Auto-widen when 90° turned to eliminate leg/stair clash
   const hasLanding = !!inputs.includeTopLanding;
   const flightDir = inputs.stairFlightDirection || 'straight';
   const is90Turn = hasLanding && flightDir !== 'straight';
@@ -731,13 +748,13 @@ export function calculateAccessPlatform3D(
     : 0;
   const landingAreaM2 = hasLanding ? effectiveLandingWidthMeters * effectiveLandingDepthMeters : 0;
   const landingFrameKg = hasLanding
-    ? ((2 * effectiveLandingDepthMeters + 2 * effectiveLandingWidthMeters) * (beamSec.massPerMeter * 0.65) * storiesCount +
+    ? ((2 * effectiveLandingDepthMeters + 2 * effectiveLandingWidthMeters) * (beamSec.massPerMeter * 0.65) * stairMaxServedStory +
         (inputs.landingSupportType === 'two_support_legs'
-          ? 2 * totalPlatformHeightMeters * (colSec.massPerMeter * 0.6)
-          : 24 * storiesCount)) *
+          ? 2 * (stairMaxServedStory * Hy) * (colSec.massPerMeter * 0.6)
+          : 24 * stairMaxServedStory)) *
       densityFactor
     : 0;
-  const landingDeckKg = landingAreaM2 * Math.max(5, inputs.deckPlateMassKgPerM2 || 35) * storiesCount;
+  const landingDeckKg = landingAreaM2 * Math.max(5, inputs.deckPlateMassKgPerM2 || 35) * stairMaxServedStory;
   const landingRailLenM = hasLanding
     ? is90Turn
       ? 2 * effectiveLandingDepthMeters + Math.max(0, effectiveLandingWidthMeters - stairW)
@@ -745,7 +762,7 @@ export function calculateAccessPlatform3D(
     : 0;
   const landingRailsKg =
     hasLanding && inputs.includeHandrails
-      ? landingRailLenM * 16 * Math.max(0.45, Math.min(1.0, densityFactor)) * storiesCount
+      ? landingRailLenM * 16 * Math.max(0.45, Math.min(1.0, densityFactor)) * stairMaxServedStory
       : 0;
   const landingMassKg = landingFrameKg + landingDeckKg + landingRailsKg;
 
@@ -1134,23 +1151,25 @@ export function calculateAccessPlatform3D(
   const stairFootReactionKn = stairTotalUlsKn * 0.5;
   const stairTopReactionKn = stairTotalUlsKn * 0.5;
 
-  const landingDeadPerStoryCharKn = (landingMassKg / storiesCount * 9.81) / 1000;
+  const landingDeadPerStoryCharKn = ((landingMassKg / Math.max(1, stairMaxServedStory)) * 9.81) / 1000;
   const landingLivePerStoryCharKn = hasLanding ? 2.0 * landingAreaM2 : 0;
   const landingTotalPerStoryUlsKn = 1.35 * landingDeadPerStoryCharKn + 1.50 * landingLivePerStoryCharKn;
 
-  let edgeTransferUlsKn = stairTopReactionKn * storiesCount;
-  let edgeTransferCharKn = (stairDeadCharKn + stairLiveCharKn) * 0.5 * storiesCount;
+  let edgeTransferUlsKn = stairTopReactionKn * stairMaxServedStory;
+  let edgeTransferCharKn = (stairDeadCharKn + stairLiveCharKn) * 0.5 * stairMaxServedStory;
   let landingLegReactionKn = 0;
 
   if (hasLanding) {
     if (inputs.landingSupportType === 'two_support_legs') {
-      const outerSupportTotalUlsKn = (0.5 * landingTotalPerStoryUlsKn + stairTopReactionKn) * storiesCount;
+      const outerSupportTotalUlsKn = (0.5 * landingTotalPerStoryUlsKn + stairTopReactionKn) * stairMaxServedStory;
       landingLegReactionKn = outerSupportTotalUlsKn / 2;
-      edgeTransferUlsKn = 0.5 * landingTotalPerStoryUlsKn * storiesCount;
-      edgeTransferCharKn = 0.5 * (landingDeadPerStoryCharKn + landingLivePerStoryCharKn) * storiesCount;
+      edgeTransferUlsKn = 0.5 * landingTotalPerStoryUlsKn * stairMaxServedStory;
+      edgeTransferCharKn = 0.5 * (landingDeadPerStoryCharKn + landingLivePerStoryCharKn) * stairMaxServedStory;
     } else {
-      edgeTransferUlsKn = (landingTotalPerStoryUlsKn + stairTopReactionKn) * storiesCount;
-      edgeTransferCharKn = (landingDeadPerStoryCharKn + landingLivePerStoryCharKn + (stairDeadCharKn + stairLiveCharKn) * 0.5) * storiesCount;
+      edgeTransferUlsKn = (landingTotalPerStoryUlsKn + stairTopReactionKn) * stairMaxServedStory;
+      edgeTransferCharKn =
+        (landingDeadPerStoryCharKn + landingLivePerStoryCharKn + (stairDeadCharKn + stairLiveCharKn) * 0.5) *
+        stairMaxServedStory;
     }
   }
 
@@ -2217,6 +2236,8 @@ export function calculateAccessPlatform3D(
     stairStringerLengthMeters: Number(stairStringerLengthMeters.toFixed(2)),
     effectiveLandingDepthMeters: Number(effectiveLandingDepthMeters.toFixed(2)),
     effectiveLandingWidthMeters: Number(effectiveLandingWidthMeters.toFixed(2)),
+    resolvedServedStories,
+    stairMaxServedStory,
     isStairGeometryCompliant,
     overturningMomentKnM: Number(overturningMomentKnM.toFixed(2)),
     restoringMomentKnM: Number(restoringMomentKnM.toFixed(2)),

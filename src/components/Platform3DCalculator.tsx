@@ -17,6 +17,7 @@ import {
   FloorStringerConfig,
   LandingSupportType,
   ModularSplitConfig,
+  MultiLevelStairStyle,
   PlatformCutoutConfig,
   ProjectMetadata,
   RemoteLegShape,
@@ -27,6 +28,7 @@ import {
   StairEdgeAlignment,
   StairFlightDirection,
   StairPlacement,
+  StairWrapDirection,
   StainlessPlateGrade,
   SteelGrade,
   SteelSection,
@@ -40,6 +42,7 @@ import {
   PLATE_GRADE_SPECS,
   SUBSTRATE_SPECS,
 } from '../utils/boltPlateCalculations';
+import { resolveServedStories } from '../utils/platform3dCalculations';
 import {
   applyDrawnTopFrameToPlatform3D,
   calculateSketchPlatform,
@@ -3000,6 +3003,181 @@ export const Platform3DCalculator: React.FC<Platform3DCalculatorProps> = ({
                 </div>
               )}
             </div>
+
+            {(inputs.numberOfStories || 1) > 1 && (() => {
+              const nStories = Math.max(1, Math.round(inputs.numberOfStories || 1));
+              const stairMode: MultiLevelStairStyle = inputs.stairMultiLevelMode || 'wrap_around';
+              const wrapDir: StairWrapDirection = inputs.stairWrapDirection || 'ccw';
+              const activeServed = resolveServedStories(nStories, inputs.stairServedStories);
+              const maxServed = activeServed[activeServed.length - 1] ?? nStories;
+              const skippedLevels = Array.from({ length: nStories }, (_, i) => i + 1).filter(
+                (s) => !activeServed.includes(s)
+              );
+
+              const toggleServedStory = (story: number) => {
+                setInputs((prev) => {
+                  const total = Math.max(1, Math.round(prev.numberOfStories || 1));
+                  const current = resolveServedStories(total, prev.stairServedStories);
+                  const exists = current.includes(story);
+                  let next: number[];
+                  if (exists) {
+                    if (current.length <= 1) return prev;
+                    next = current.filter((s) => s !== story);
+                  } else {
+                    next = [...current, story].sort((a, b) => a - b);
+                  }
+                  return { ...prev, stairServedStories: next };
+                });
+              };
+
+              return (
+                <div className="bg-slate-50 border border-slate-300 rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">
+                        Multi-Level Staircase &amp; Served Levels ({nStories} Stories)
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        One continuous stair routing cleanly across levels instead of stacked flights.
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-white">
+                      Up to L{maxServed}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-700 mb-1">
+                      Unified Staircase Routing
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'wrap_around', label: 'Wrap Around Platform', sub: '90° corner turns' },
+                          { id: 'switchback_tower', label: '180° Switchback Tower', sub: 'Compact dog-leg' },
+                          { id: 'straight_continuous', label: 'Straight Continuous', sub: 'Inline flights' },
+                        ] as { id: MultiLevelStairStyle; label: string; sub: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateField('stairMultiLevelMode', opt.id)}
+                          className={`px-2.5 py-2 text-left rounded-lg border transition-colors cursor-pointer ${
+                            stairMode === opt.id
+                              ? 'bg-syspal-red text-white border-syspal-red'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-syspal-tint'
+                          }`}
+                        >
+                          <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                          <div
+                            className={`text-[10px] mt-0.5 ${
+                              stairMode === opt.id ? 'text-rose-100' : 'text-slate-500'
+                            }`}
+                          >
+                            {opt.sub}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {stairMode === 'wrap_around' && (
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-700 mb-1">
+                        Corner Wrap Direction
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateField('stairWrapDirection', 'ccw')}
+                          className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border cursor-pointer ${
+                            wrapDir === 'ccw'
+                              ? 'bg-syspal-charcoal text-white border-syspal-charcoal'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          Counter-Clockwise (CCW)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateField('stairWrapDirection', 'cw')}
+                          className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border cursor-pointer ${
+                            wrapDir === 'cw'
+                              ? 'bg-syspal-charcoal text-white border-syspal-charcoal'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          Clockwise (CW)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Levels Served by Staircase
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateField(
+                              'stairServedStories',
+                              Array.from({ length: nStories }, (_, i) => i + 1)
+                            )
+                          }
+                          className="px-2 py-0.5 text-[10px] font-semibold bg-white hover:bg-syspal-tint border border-slate-300 rounded cursor-pointer"
+                        >
+                          All Levels (1–{nStories})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateField('stairServedStories', [nStories])}
+                          className="px-2 py-0.5 text-[10px] font-semibold bg-white hover:bg-syspal-tint border border-slate-300 rounded cursor-pointer"
+                        >
+                          Top Level Only (L{nStories})
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Array.from({ length: nStories }, (_, idx) => idx + 1).map((story) => {
+                        const isServed = activeServed.includes(story);
+                        return (
+                          <button
+                            key={story}
+                            type="button"
+                            onClick={() => toggleServedStory(story)}
+                            className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors cursor-pointer ${
+                              isServed
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-white text-slate-500 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            Level {story} {isServed ? '· Gate Open' : '· Pass-By'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="text-[10px] text-slate-600 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                      Flights built: <span className="font-mono font-bold">1–{maxServed}</span> · Open entry gates:{' '}
+                      <span className="font-mono font-bold text-emerald-700">
+                        {activeServed.map((s) => `L${s}`).join(', ')}
+                      </span>
+                      {skippedLevels.length > 0 && (
+                        <>
+                          {' '}
+                          · Enclosed perimeter rails:{' '}
+                          <span className="font-mono font-bold text-slate-700">
+                            {skippedLevels.map((s) => `L${s}`).join(', ')}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-mono text-slate-700 grid grid-cols-2 gap-y-1.5">
               <div>Steps: <span className="font-bold text-slate-900">{results.stairNumberOfSteps}</span></div>
